@@ -134,6 +134,12 @@ class SubmitResponseRequest(BaseModel):
     answers: list[AnswerItem]
 
 
+class DraftSaveRequest(BaseModel):
+    answers: list[AnswerItem] = Field(default_factory=list)
+    current_index: int = Field(default=0, ge=0)
+    consent_started: bool = False
+
+
 class MessageCreate(BaseModel):
     receiver_id: Optional[int] = None
     content: str = Field(min_length=1, max_length=1200)
@@ -333,6 +339,18 @@ def create_schema(connection: sqlite3.Connection) -> None:
             level TEXT NOT NULL,
             dimensions_json TEXT NOT NULL,
             created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS response_drafts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            assignment_id INTEGER REFERENCES assignments(id) ON DELETE CASCADE,
+            questionnaire_id INTEGER NOT NULL REFERENCES questionnaires(id),
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            answers_json TEXT NOT NULL,
+            current_index INTEGER NOT NULL DEFAULT 0,
+            consent_started INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL,
+            UNIQUE(user_id, assignment_id, questionnaire_id)
         );
 
         CREATE TABLE IF NOT EXISTS reports (
@@ -588,6 +606,29 @@ def get_questionnaire_detail(connection: sqlite3.Connection, questionnaire_id: i
         ).fetchall()
         question_items.append({**row_to_dict(question), "options": [row_to_dict(option) for option in options]})
     return {**row_to_dict(questionnaire), "questions": question_items}
+
+
+def resolve_response_context(connection: sqlite3.Connection, assignment_id: Optional[int], questionnaire_id: int, user: dict[str, Any]) -> tuple[Optional[sqlite3.Row], int, int]:
+    if assignment_id:
+        assignment = connection.execute("SELECT * FROM assignments WHERE id = ?", (assignment_id,)).fetchone()
+        if not assignment:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        if user["role"] == "user" and assignment["user_id"] != user["id"]:
+            raise HTTPException(status_code=403, detail="不能操作他人的测评任务")
+        if assignment["questionnaire_id"] != questionnaire_id:
+            raise HTTPException(status_code=400, detail="任务与问卷不匹配")
+        return assignment, assignment["questionnaire_id"], assignment["user_id"]
+    return None, questionnaire_id, user["id"]
+
+
+def validate_answer_subset(connection: sqlite3.Connection, questionnaire_id: int, answers: list[AnswerItem]) -> None:
+    question_rows = connection.execute("SELECT id FROM questions WHERE questionnaire_id = ?", (questionnaire_id,)).fetchall()
+    valid_ids = {row["id"] for row in question_rows}
+    for answer in answers:
+        if answer.question_id not in valid_ids:
+            raise HTTPException(status_code=400, detail="草稿包含无效题目")
+        if answer.value < 1 or answer.value > 5:
+            raise HTTPException(status_code=400, detail="答案分值必须在 1-5 之间")
 
 
 def calculate_score(connection: sqlite3.Connection, questionnaire_id: int, answers: list[AnswerItem]) -> tuple[int, str, dict[str, int], str, str]:
@@ -919,23 +960,69 @@ def create_assignment(payload: AssignmentCreate, user: dict[str, Any] = Depends(
         return {"id": cursor.lastrowid, "status": "pending"}
 
 
+@app.get("/api/response-drafts")
+def read_response_draft(
+    questionnaire_id: int = Query(...),
+    assignment_id: Optional[int] = Query(default=None),
+    user: dict[str, Any] = Depends(require_permission("responses:write")),
+) -> dict[str, Any]:
+    with db() as connection:
+        assignment, resolved_questionnaire_id, response_user_id = resolve_response_context(connection, assignment_id, questionnaire_id, user)
+        if assignment and assignment["status"] == "completed":
+            return {"answers": [], "current_index": 0, "consent_started": False, "completed": True, "updated_at": ""}
+        row = connection.execute(
+            """
+            SELECT * FROM response_drafts
+            WHERE user_id = ? AND questionnaire_id = ? AND assignment_id IS ?
+            """,
+            (response_user_id, resolved_questionnaire_id, assignment_id),
+        ).fetchone()
+        if not row:
+            return {"answers": [], "current_index": 0, "consent_started": False, "completed": False, "updated_at": ""}
+        return {
+            "answers": parse_json(row["answers_json"], []),
+            "current_index": row["current_index"],
+            "consent_started": bool(row["consent_started"]),
+            "completed": False,
+            "updated_at": row["updated_at"],
+        }
+
+
+@app.put("/api/response-drafts")
+def save_response_draft(
+    payload: DraftSaveRequest,
+    questionnaire_id: int = Query(...),
+    assignment_id: Optional[int] = Query(default=None),
+    user: dict[str, Any] = Depends(require_permission("responses:write")),
+) -> dict[str, Any]:
+    with db() as connection:
+        assignment, resolved_questionnaire_id, response_user_id = resolve_response_context(connection, assignment_id, questionnaire_id, user)
+        if assignment and assignment["status"] == "completed":
+            raise HTTPException(status_code=409, detail="该测评任务已完成，不能继续保存草稿")
+        validate_answer_subset(connection, resolved_questionnaire_id, payload.answers)
+        answers_json = json.dumps([answer.model_dump() for answer in payload.answers], ensure_ascii=False)
+        updated_at = now_iso()
+        connection.execute(
+            """
+            INSERT INTO response_drafts (assignment_id, questionnaire_id, user_id, answers_json, current_index, consent_started, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, assignment_id, questionnaire_id) DO UPDATE SET
+                answers_json = excluded.answers_json,
+                current_index = excluded.current_index,
+                consent_started = excluded.consent_started,
+                updated_at = excluded.updated_at
+            """,
+            (assignment_id, resolved_questionnaire_id, response_user_id, answers_json, payload.current_index, 1 if payload.consent_started else 0, updated_at),
+        )
+        return {"status": "saved", "updated_at": updated_at}
+
+
 @app.post("/api/responses")
 def submit_response(payload: SubmitResponseRequest, user: dict[str, Any] = Depends(require_permission("responses:write"))) -> dict[str, Any]:
     with db() as connection:
-        if payload.assignment_id:
-            assignment = connection.execute(
-                "SELECT * FROM assignments WHERE id = ?",
-                (payload.assignment_id,),
-            ).fetchone()
-            if not assignment:
-                raise HTTPException(status_code=404, detail="任务不存在")
-            if user["role"] == "user" and assignment["user_id"] != user["id"]:
-                raise HTTPException(status_code=403, detail="不能提交他人的测评任务")
-            questionnaire_id = assignment["questionnaire_id"]
-            response_user_id = assignment["user_id"]
-        else:
-            questionnaire_id = payload.questionnaire_id
-            response_user_id = user["id"]
+        assignment, questionnaire_id, response_user_id = resolve_response_context(connection, payload.assignment_id, payload.questionnaire_id, user)
+        if assignment and assignment["status"] == "completed":
+            raise HTTPException(status_code=409, detail="该测评任务已完成，不能重复提交")
 
         total, level, dimensions, summary, recommendation = calculate_score(connection, questionnaire_id, payload.answers)
         cursor = connection.execute(
@@ -968,6 +1055,13 @@ def submit_response(payload: SubmitResponseRequest, user: dict[str, Any] = Depen
                 "UPDATE assignments SET status = 'completed', completed_at = ? WHERE id = ?",
                 (now_iso(), payload.assignment_id),
             )
+        connection.execute(
+            """
+            DELETE FROM response_drafts
+            WHERE user_id = ? AND questionnaire_id = ? AND assignment_id IS ?
+            """,
+            (response_user_id, questionnaire_id, payload.assignment_id),
+        )
         log_audit(connection, user["id"], "submit", "response", response_id, {"score": total, "level": level})
         return {"response_id": response_id, "report_id": report_cursor.lastrowid, "score": total, "level": level, "dimensions": dimensions}
 

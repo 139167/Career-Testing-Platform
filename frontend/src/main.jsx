@@ -484,7 +484,8 @@ function Timeline({ assignments = [], feedback = [] }) {
 
 function Tests({ data, api, action }) {
   const [selected, setSelected] = useState(null)
-  const assignment = selected || data.assignments?.find((item) => item.status === 'pending')
+  const selectedCurrent = selected ? data.assignments?.find((item) => item.id === selected.id) : null
+  const assignment = selectedCurrent?.status === 'pending' ? selectedCurrent : data.assignments?.find((item) => item.status === 'pending')
   return (
     <section className="stack">
       <Panel title="待完成问卷" icon={ClipboardCheck}>
@@ -507,53 +508,170 @@ function Tests({ data, api, action }) {
 function QuestionnaireRunner({ assignment, api, action }) {
   const [detail, setDetail] = useState(null)
   const [answers, setAnswers] = useState({})
+  const [currentIndex, setCurrentIndex] = useState(0)
+  const [stage, setStage] = useState('intro')
+  const [saveStatus, setSaveStatus] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+
+  const draftQuery = `questionnaire_id=${assignment.questionnaire_id}&assignment_id=${assignment.id}`
 
   useEffect(() => {
-    api.request(`/api/questionnaires/${assignment.questionnaire_id}`).then(setDetail).catch(() => {})
-  }, [assignment.questionnaire_id])
+    let active = true
+    async function load() {
+      try {
+        const [questionnaire, draft] = await Promise.all([
+          api.request(`/api/questionnaires/${assignment.questionnaire_id}`),
+          api.request(`/api/response-drafts?${draftQuery}`),
+        ])
+        if (!active) return
+        setDetail(questionnaire)
+        const draftAnswers = {}
+        for (const answer of draft.answers || []) draftAnswers[answer.question_id] = answer.value
+        setAnswers(draftAnswers)
+        setCurrentIndex(Math.min(draft.current_index || 0, Math.max(0, questionnaire.questions.length - 1)))
+        setStage(draft.consent_started ? 'running' : 'intro')
+        setSaveStatus(draft.updated_at ? `已恢复草稿：${formatDate(draft.updated_at)}` : '')
+      } catch (err) {
+        setSaveStatus(err.message)
+      }
+    }
+    load()
+    return () => { active = false }
+  }, [assignment.id, assignment.questionnaire_id])
+
+  useEffect(() => {
+    if (!detail || stage !== 'running') return
+    const timer = window.setTimeout(async () => {
+      try {
+        const payload = {
+          answers: Object.entries(answers).map(([question_id, value]) => ({ question_id: Number(question_id), value })),
+          current_index: currentIndex,
+          consent_started: true,
+        }
+        const result = await api.request(`/api/response-drafts?${draftQuery}`, { method: 'PUT', body: JSON.stringify(payload) })
+        setSaveStatus(`草稿已自动保存：${result.updated_at.slice(11, 19)}`)
+      } catch (err) {
+        setSaveStatus(`草稿保存失败：${err.message}`)
+      }
+    }, 500)
+    return () => window.clearTimeout(timer)
+  }, [answers, currentIndex, stage, detail])
 
   if (!detail) return <div className="loading">正在读取问卷...</div>
 
-  const complete = detail.questions.every((question) => answers[question.id])
+  const total = detail.questions.length
+  const currentQuestion = detail.questions[currentIndex]
+  const answeredCount = detail.questions.filter((question) => answers[question.id]).length
+  const complete = answeredCount === total
+  const progress = total ? Math.round((answeredCount / total) * 100) : 0
+
+  async function startAssessment() {
+    setStage('running')
+    setSaveStatus('已开始测评，系统会自动保存进度。')
+    await api.request(`/api/response-drafts?${draftQuery}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        answers: Object.entries(answers).map(([question_id, value]) => ({ question_id: Number(question_id), value })),
+        current_index: currentIndex,
+        consent_started: true,
+      }),
+    }).catch(() => {})
+  }
+
+  function choose(value) {
+    setAnswers({ ...answers, [currentQuestion.id]: value })
+  }
+
+  function next() {
+    if (!answers[currentQuestion.id]) {
+      window.alert('当前题目尚未作答，请先选择一个选项。')
+      return
+    }
+    setCurrentIndex(Math.min(total - 1, currentIndex + 1))
+  }
+
+  async function submit() {
+    if (!complete) {
+      const firstMissing = detail.questions.findIndex((question) => !answers[question.id])
+      setCurrentIndex(Math.max(0, firstMissing))
+      window.alert('仍有题目未完成，已定位到第一道未答题。')
+      return
+    }
+    if (!window.confirm('确认提交测评吗？提交后不能重复提交该任务。')) return
+    setSubmitting(true)
+    await action(
+      () => api.request('/api/responses', {
+        method: 'POST',
+        body: JSON.stringify({
+          assignment_id: assignment.id,
+          questionnaire_id: assignment.questionnaire_id,
+          answers: Object.entries(answers).map(([question_id, value]) => ({ question_id: Number(question_id), value })),
+        }),
+      }),
+      '问卷已提交，报告已自动生成。',
+    )
+    setSubmitting(false)
+  }
+
+  if (stage === 'intro') {
+    return (
+      <Panel title={`测评说明 · ${detail.title}`} icon={FileText}>
+        <div className="assessment-intro">
+          <p className="muted">{detail.description}</p>
+          <div className="intro-grid">
+            <div><strong>{total}</strong><span>题目数量</span></div>
+            <div><strong>5 级量表</strong><span>作答方式</span></div>
+            <div><strong>自动保存</strong><span>断点续答</span></div>
+            <div><strong>仅供参考</strong><span>非诊断结论</span></div>
+          </div>
+          <ul className="notice-list">
+            <li>请在相对安静的环境中作答，按照真实想法选择。</li>
+            <li>测评结果用于自我了解和咨询辅助，不替代医学或心理诊断。</li>
+            <li>作答过程中系统会保存草稿，你可以离开后继续完成。</li>
+            <li>提交后该任务会锁定，不能重复提交。</li>
+          </ul>
+          <button className="primary-button narrow" onClick={startAssessment}>我已阅读，开始测评</button>
+          {saveStatus && <p className="save-status">{saveStatus}</p>}
+        </div>
+      </Panel>
+    )
+  }
 
   return (
     <Panel title={`在线作答 · ${detail.title}`} icon={FileText}>
-      <p className="muted">{detail.description}</p>
-      <div className="question-list">
+      <div className="assessment-toolbar">
+        <div>
+          <strong>第 {currentIndex + 1} / {total} 题</strong>
+          <span>{answeredCount} 题已完成，进度 {progress}%</span>
+        </div>
+        <Badge tone={complete ? 'green' : 'orange'}>{complete ? '可提交' : '作答中'}</Badge>
+      </div>
+      <div className="progress-bar"><i style={{ width: `${progress}%` }} /></div>
+      <div className="question-card focused-question">
+        <strong>{currentIndex + 1}. {currentQuestion.text}</strong>
+        <div className="option-row vertical-options">
+          {currentQuestion.options.map((option) => (
+            <button key={option.id} className={cx(answers[currentQuestion.id] === option.value && 'selected')} onClick={() => choose(option.value)}>
+              <span>{option.label}</span>
+              <small>{option.value} 分</small>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="question-nav">
+        <button className="link-button" disabled={currentIndex === 0} onClick={() => setCurrentIndex(Math.max(0, currentIndex - 1))}>上一题</button>
+        {currentIndex < total - 1 ? (
+          <button className="primary-button narrow" onClick={next}>下一题</button>
+        ) : (
+          <button className="primary-button narrow" disabled={submitting} onClick={submit}>{submitting ? '提交中...' : '提交测评'}</button>
+        )}
+      </div>
+      <div className="question-jump">
         {detail.questions.map((question, index) => (
-          <div className="question-card" key={question.id}>
-            <strong>{index + 1}. {question.text}</strong>
-            <div className="option-row">
-              {question.options.map((option) => (
-                <button
-                  key={option.id}
-                  className={cx(answers[question.id] === option.value && 'selected')}
-                  onClick={() => setAnswers({ ...answers, [question.id]: option.value })}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-          </div>
+          <button key={question.id} className={cx(index === currentIndex && 'active', answers[question.id] && 'done')} onClick={() => setCurrentIndex(index)}>{index + 1}</button>
         ))}
       </div>
-      <button
-        className="primary-button narrow"
-        disabled={!complete}
-        onClick={() => action(
-          () => api.request('/api/responses', {
-            method: 'POST',
-            body: JSON.stringify({
-              assignment_id: assignment.id,
-              questionnaire_id: assignment.questionnaire_id,
-              answers: Object.entries(answers).map(([question_id, value]) => ({ question_id: Number(question_id), value })),
-            }),
-          }),
-          '问卷已提交，报告已自动生成。',
-        )}
-      >
-        提交并生成报告
-      </button>
+      {saveStatus && <p className="save-status">{saveStatus}</p>}
     </Panel>
   )
 }
