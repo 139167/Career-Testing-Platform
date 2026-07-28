@@ -14,7 +14,7 @@ button { cursor: pointer; }
 .login-shell {
   min-height: 100vh;
   display: grid;
-  grid-template-columns: 1.1fr 420px;
+  grid-template-columns: 1.1fr 460px;
   gap: 40px;
   padding: 64px;
   background:
@@ -75,7 +75,9 @@ button { cursor: pointer; }
   border-radius: 28px;
   padding: 34px;
   display: grid;
-  gap: 20px;
+  gap: 18px;
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
 }
 .login-card h2 { margin: 0; font-size: 28px; }
 label { display: grid; gap: 8px; color: #48566f; font-weight: 700; }
@@ -90,6 +92,38 @@ input, select, textarea {
 }
 textarea { min-height: 96px; resize: vertical; }
 input:focus, select:focus, textarea:focus { border-color: #2c6bea; box-shadow: 0 0 0 4px rgba(44,107,234,0.1); }
+
+.auth-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 4px;
+  background: #edf3fb;
+  border-radius: 14px;
+}
+.auth-switch button {
+  border: none;
+  background: transparent;
+  color: #5f6e84;
+  border-radius: 11px;
+  padding: 10px;
+  font-weight: 900;
+}
+.auth-switch button.active { background: white; color: #245dd8; box-shadow: 0 8px 18px rgba(25, 48, 85, 0.08); }
+.checkbox-label {
+  grid-template-columns: 18px 1fr;
+  align-items: start;
+  color: #5f6e84;
+  line-height: 1.6;
+}
+.checkbox-label input { width: auto; margin-top: 5px; }
+.hint-box {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f3f7fd;
+  border: 1px solid #dbe6f4;
+  color: #5f6e84;
+  line-height: 1.6;
+}
 
 .primary-button {
   border: none;
@@ -201,6 +235,7 @@ main { background: #eef3f8; min-width: 0; }
     white;
   color: white;
 }
+.profile-hero { background: linear-gradient(135deg, #123a6d, #2574db); }
 .hero-panel .eyebrow, .hero-panel p { color: rgba(255,255,255,0.78); }
 .hero-panel h2 { margin: 0 0 10px; font-size: 30px; }
 

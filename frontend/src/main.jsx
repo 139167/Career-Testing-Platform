@@ -12,6 +12,7 @@ import {
   LogOut,
   MessageSquare,
   Send,
+  Settings,
   ShieldCheck,
   Stethoscope,
   UserCheck,
@@ -40,6 +41,7 @@ const roleTabs = {
   ],
   user: [
     { key: 'overview', label: '个人首页', icon: LayoutDashboard },
+    { key: 'profile', label: '个人管理', icon: Settings },
     { key: 'tests', label: '完成卷子', icon: ClipboardCheck },
     { key: 'reports', label: '查看报告', icon: FileText },
     { key: 'messages', label: '信息留言', icon: MessageSquare },
@@ -110,7 +112,24 @@ function useApi(session) {
 }
 
 function Login({ onLogin }) {
+  const [mode, setMode] = useState('login')
   const [form, setForm] = useState({ username: 'user', password: '123456' })
+  const [registerForm, setRegisterForm] = useState({
+    username: '',
+    password: '',
+    display_name: '',
+    department: '',
+    age_group: '',
+    gender: '',
+    education_stage: '',
+    school: '',
+    major_interest: '',
+    assessment_goal: '',
+    phone: '',
+    email: '',
+    emergency_contact: '',
+    consent_privacy: false,
+  })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -134,6 +153,26 @@ function Login({ onLogin }) {
     }
   }
 
+  async function register(event) {
+    event.preventDefault()
+    setLoading(true)
+    setError('')
+    try {
+      const response = await fetch(`${API_BASE}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(registerForm),
+      })
+      const payload = await response.json()
+      if (!response.ok) throw new Error(payload.detail || '注册失败')
+      onLogin(payload)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
   return (
     <div className="login-shell">
       <div className="login-brand">
@@ -144,44 +183,50 @@ function Login({ onLogin }) {
           面向开发者、心理咨询师与普通用户的企业 OA 风格测评管理系统，支持问卷部署、在线作答、自动评分、报告审核、留言与故障反馈。
         </p>
         <div className="security-list">
+          <span>用户可自助注册</span>
+          <span>教师/开发者仅服务器端管理</span>
           <span>SQLite 参数化存储</span>
-          <span>角色权限隔离</span>
           <span>密码 PBKDF2 哈希</span>
-          <span>审计日志留痕</span>
         </div>
       </div>
-      <form className="login-card" onSubmit={submit}>
+      <form className="login-card" onSubmit={mode === 'login' ? submit : register}>
         <div>
           <p className="eyebrow">统一身份认证</p>
-          <h2>登录工作台</h2>
+          <h2>{mode === 'login' ? '登录工作台' : '用户注册'}</h2>
         </div>
-        <label>
-          账号
-          <input value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} />
-        </label>
-        <label>
-          密码
-          <input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
-        </label>
+        <div className="auth-switch">
+          <button type="button" className={cx(mode === 'login' && 'active')} onClick={() => setMode('login')}>账号登录</button>
+          <button type="button" className={cx(mode === 'register' && 'active')} onClick={() => setMode('register')}>普通用户注册</button>
+        </div>
+        {mode === 'login' ? (
+          <>
+            <label>账号<input value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} /></label>
+            <label>密码<input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></label>
+            <div className="hint-box">咨询师和开发者账号不开放网页注册，只能由服务器端命令创建、停用或重置密码。</div>
+            <div className="demo-grid">
+              {demoAccounts.map((account) => {
+                const Icon = account.icon
+                return (
+                  <button type="button" key={account.username} onClick={() => setForm({ username: account.username, password: account.password })}>
+                    <Icon size={16} />{account.label}
+                  </button>
+                )
+              })}
+            </div>
+          </>
+        ) : (
+          <>
+            <label>账号<input value={registerForm.username} onChange={(e) => setRegisterForm({ ...registerForm, username: e.target.value })} placeholder="字母、数字、下划线、邮箱均可" /></label>
+            <label>密码<input type="password" value={registerForm.password} onChange={(e) => setRegisterForm({ ...registerForm, password: e.target.value })} placeholder="至少 6 位" /></label>
+            <label>姓名/昵称<input value={registerForm.display_name} onChange={(e) => setRegisterForm({ ...registerForm, display_name: e.target.value })} /></label>
+            <label>学校/机构<input value={registerForm.school} onChange={(e) => setRegisterForm({ ...registerForm, school: e.target.value })} /></label>
+            <label>学段/年级<input value={registerForm.education_stage} onChange={(e) => setRegisterForm({ ...registerForm, education_stage: e.target.value })} placeholder="例如：高三、本科二年级" /></label>
+            <label>测评目标<textarea value={registerForm.assessment_goal} onChange={(e) => setRegisterForm({ ...registerForm, assessment_goal: e.target.value })} placeholder="例如：了解职业兴趣，为升学选择做准备" /></label>
+            <label className="checkbox-label"><input type="checkbox" checked={registerForm.consent_privacy} onChange={(e) => setRegisterForm({ ...registerForm, consent_privacy: e.target.checked })} />我已阅读并同意隐私说明，理解测评结果仅供参考，不替代专业诊断。</label>
+          </>
+        )}
         {error && <div className="error-box">{error}</div>}
-        <button className="primary-button" disabled={loading}>
-          {loading ? '登录中...' : '进入系统'}
-        </button>
-        <div className="demo-grid">
-          {demoAccounts.map((account) => {
-            const Icon = account.icon
-            return (
-              <button
-                type="button"
-                key={account.username}
-                onClick={() => setForm({ username: account.username, password: account.password })}
-              >
-                <Icon size={16} />
-                {account.label}
-              </button>
-            )
-          })}
-        </div>
+        <button className="primary-button" disabled={loading}>{loading ? '处理中...' : mode === 'login' ? '进入系统' : '注册并进入'}</button>
       </form>
     </div>
   )
@@ -205,6 +250,7 @@ function Shell({ session, onLogout }) {
         api.request('/api/reports'),
         api.request('/api/messages'),
         api.request('/api/feedback'),
+        api.request('/api/profile'),
       ]
       if (session.user.role !== 'user') requests.push(api.request('/api/users?role=user'))
       if (session.user.role === 'developer') requests.push(api.request('/api/admin/tables'))
@@ -216,8 +262,9 @@ function Shell({ session, onLogout }) {
         reports: result[3],
         messages: result[4],
         feedback: result[5],
-        users: result[6] || [],
-        admin: session.user.role === 'developer' ? result[7] : null,
+        profile: result[6],
+        users: result[7] || [],
+        admin: session.user.role === 'developer' ? result[8] : null,
       })
     } catch (err) {
       setNotice(err.message)
@@ -287,6 +334,7 @@ function Shell({ session, onLogout }) {
 
 function Content({ active, session, data, api, action }) {
   if (active === 'overview') return <Overview session={session} data={data} />
+  if (active === 'profile') return <ProfileManager data={data} api={api} action={action} />
   if (active === 'tests') return <Tests data={data} api={api} action={action} />
   if (active === 'deploy') return <Deploy data={data} api={api} action={action} />
   if (active === 'debug') return <DebugPanel data={data} api={api} action={action} />
@@ -330,6 +378,76 @@ function Overview({ session, data }) {
           <Timeline assignments={data.assignments} feedback={data.feedback} />
         </Panel>
       </div>
+    </section>
+  )
+}
+
+function ProfileManager({ data, api, action }) {
+  const [form, setForm] = useState(() => ({
+    display_name: data.profile?.display_name || '',
+    department: data.profile?.department || '',
+    age_group: data.profile?.age_group || '',
+    gender: data.profile?.gender || '',
+    education_stage: data.profile?.education_stage || '',
+    school: data.profile?.school || '',
+    major_interest: data.profile?.major_interest || '',
+    assessment_goal: data.profile?.assessment_goal || '',
+    phone: data.profile?.phone || '',
+    email: data.profile?.email || '',
+    emergency_contact: data.profile?.emergency_contact || '',
+  }))
+  const [passwords, setPasswords] = useState({ old_password: '', new_password: '' })
+  const fields = [
+    ['display_name', '姓名/昵称'],
+    ['department', '班级/部门'],
+    ['age_group', '年龄段'],
+    ['gender', '性别'],
+    ['education_stage', '学段/年级'],
+    ['school', '学校/机构'],
+    ['major_interest', '兴趣/专业方向'],
+    ['assessment_goal', '测评目标'],
+    ['phone', '联系电话'],
+    ['email', '邮箱'],
+    ['emergency_contact', '紧急联系人'],
+  ]
+  return (
+    <section className="stack">
+      <div className="hero-panel profile-hero">
+        <div>
+          <p className="eyebrow">Personal Center</p>
+          <h2>个人管理与测评档案</h2>
+          <p>这些信息用于咨询师理解你的测评背景。请只填写必要信息，平台会按最小化原则保存。</p>
+        </div>
+        <Badge tone={data.profile?.consent_privacy ? 'green' : 'orange'}>{data.profile?.consent_privacy ? '已同意隐私说明' : '未确认隐私说明'}</Badge>
+      </div>
+      <Panel title="用户档案" icon={Settings}>
+        <div className="form-grid">
+          {fields.map(([key, label]) => (
+            <label key={key} className={key === 'assessment_goal' ? 'span-2' : ''}>{label}
+              {key === 'assessment_goal' ? (
+                <textarea value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+              ) : (
+                <input value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+              )}
+            </label>
+          ))}
+        </div>
+        <button className="primary-button narrow" onClick={() => action(
+          () => api.request('/api/profile', { method: 'PUT', body: JSON.stringify(form) }),
+          '个人档案已保存。',
+        )}>保存个人档案</button>
+      </Panel>
+      <Panel title="账号安全" icon={ShieldCheck}>
+        <div className="form-grid">
+          <label>原密码<input type="password" value={passwords.old_password} onChange={(e) => setPasswords({ ...passwords, old_password: e.target.value })} /></label>
+          <label>新密码<input type="password" value={passwords.new_password} onChange={(e) => setPasswords({ ...passwords, new_password: e.target.value })} /></label>
+        </div>
+        <div className="hint-box">修改密码后，后端会删除该账号所有会话，需要重新登录。</div>
+        <button className="primary-button narrow" onClick={() => action(
+          () => api.request('/api/profile/password', { method: 'POST', body: JSON.stringify(passwords) }),
+          '密码已修改，请退出后重新登录。',
+        )}>修改密码</button>
+      </Panel>
     </section>
   )
 }
@@ -654,7 +772,13 @@ function App() {
     setSession(payload)
     localStorage.setItem('ctp-session', JSON.stringify(payload))
   }
-  function logout() {
+  async function logout() {
+    if (session?.token) {
+      await fetch(`${API_BASE}/api/auth/logout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.token}` },
+      }).catch(() => {})
+    }
     localStorage.removeItem('ctp-session')
     setSession(null)
   }

@@ -2,13 +2,15 @@
 
 在线心理学测试平台是一个面向心理测评、职业测评与咨询服务场景的 Web 平台。平台由 Python3 FastAPI 服务端和 React 网页端组成，通过 SQLite 作为原型阶段核心数据层，为开发者、心理咨询师和普通用户提供问卷部署、测试作答、评分计算、报告生成、信息留言、故障反馈和系统维护等能力。
 
-## 角色与示例账号
+## 角色与账号管理
 
-| 角色 | 账号 | 密码 | 主要能力 |
-| --- | --- | --- | --- |
-| 开发者 | `dev` | `123456` | 系统概览、问卷调试、报告检查、数据库浏览、故障处理 |
-| 心理咨询师 | `counselor` | `123456` | 卷子部署、报告审核、新增问卷、咨询建议、留言反馈 |
-| 用户 | `user` | `123456` | 完成问卷、查看报告、留言咨询、反馈故障 |
+| 角色 | 账号来源 | 示例账号 | 密码 | 主要能力 |
+| --- | --- | --- | --- | --- |
+| 开发者 | 只能服务器端命令创建/维护 | `dev` | `123456` | 系统概览、问卷调试、报告检查、数据库浏览、故障处理 |
+| 心理咨询师 | 只能服务器端命令创建/维护 | `counselor` | `123456` | 卷子部署、报告审核、新增问卷、咨询建议、留言反馈 |
+| 用户 | 可在网页端自助注册 | `user` | `123456` | 完成问卷、查看报告、个人档案、留言咨询、反馈故障 |
+
+网页端只开放普通用户注册。咨询师和开发者账号属于平台工作人员账号，不提供前端自助注册、前端创建或前端角色提升入口。
 
 ## 技术栈
 
@@ -40,6 +42,31 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
 健康检查：`http://127.0.0.1:8000/api/health`
 
+### 服务器端工作人员账号管理
+
+咨询师和开发者账号只能在服务器端使用命令创建、停用、启用或重置密码。普通用户不要使用这些命令创建，应通过网页注册。
+
+```bash
+cd backend
+source .venv/bin/activate
+
+# 创建咨询师账号
+python manage_accounts.py create-staff --role counselor --username teacher01 --display-name 王老师 --department 心理咨询中心
+
+# 创建开发者账号
+python manage_accounts.py create-staff --role developer --username maintainer01 --display-name 维护人员 --department 平台技术部
+
+# 列出工作人员账号
+python manage_accounts.py list-staff
+
+# 重置工作人员密码
+python manage_accounts.py set-password --username teacher01
+
+# 停用/启用工作人员账号
+python manage_accounts.py disable --username teacher01
+python manage_accounts.py enable --username teacher01
+```
+
 ### 2. 启动前端
 
 ```bash
@@ -52,18 +79,21 @@ npm run dev
 
 ## 核心业务流程
 
-1. 使用用户账号登录，进入个人首页。
-2. 在“完成卷子”中打开待完成任务并提交答案。
-3. 后端基于 SQLite 中的问卷题目与选项分值自动评分，生成报告。
-4. 咨询师登录后在“报告审核”中查看报告并填写咨询建议/处方。
-5. 开发者可在“数据库管理”中查看各 SQLite 表的样例数据，并在“问卷调试”中快速生成调试报告。
-6. 三类角色可通过留言和故障反馈完成沟通与维护闭环。
+1. 普通用户可在网页端注册账号，注册时填写基础测评档案并确认隐私说明。
+2. 用户登录后可在“个人管理”中维护姓名、学段、学校、兴趣方向、测评目标、联系方式等档案，并可修改密码。
+3. 咨询师和开发者账号只能由服务器端 `manage_accounts.py` 命令创建、停用、启用或重置密码。
+4. 用户在“完成卷子”中打开待完成任务并提交答案。
+5. 后端基于 SQLite 中的问卷题目与选项分值自动评分，生成报告。
+6. 咨询师登录后在“报告审核”中查看报告并填写咨询建议/处方。
+7. 开发者可在“数据库管理”中查看各 SQLite 表的样例数据，并在“问卷调试”中快速生成调试报告。
+8. 三类角色可通过留言和故障反馈完成沟通与维护闭环。
 
 ## 项目结构
 
 ```text
 backend/
   app/main.py           # FastAPI API、SQLite schema、种子数据和业务逻辑
+  manage_accounts.py    # 服务器端开发者/咨询师账号管理命令
   requirements.txt      # Python 依赖
 frontend/
   src/main.jsx          # React 应用入口和页面组件

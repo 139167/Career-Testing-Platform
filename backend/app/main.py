@@ -81,6 +81,42 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=4, max_length=128)
 
 
+class RegisterRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=64, pattern="^[A-Za-z0-9_@.-]+$")
+    password: str = Field(min_length=6, max_length=128)
+    display_name: str = Field(min_length=2, max_length=80)
+    department: str = Field(default="", max_length=120)
+    age_group: str = Field(default="", max_length=40)
+    gender: str = Field(default="", max_length=40)
+    education_stage: str = Field(default="", max_length=80)
+    school: str = Field(default="", max_length=120)
+    major_interest: str = Field(default="", max_length=160)
+    assessment_goal: str = Field(default="", max_length=240)
+    phone: str = Field(default="", max_length=40)
+    email: str = Field(default="", max_length=120)
+    emergency_contact: str = Field(default="", max_length=120)
+    consent_privacy: bool
+
+
+class ProfileUpdate(BaseModel):
+    display_name: str = Field(min_length=2, max_length=80)
+    department: str = Field(default="", max_length=120)
+    age_group: str = Field(default="", max_length=40)
+    gender: str = Field(default="", max_length=40)
+    education_stage: str = Field(default="", max_length=80)
+    school: str = Field(default="", max_length=120)
+    major_interest: str = Field(default="", max_length=160)
+    assessment_goal: str = Field(default="", max_length=240)
+    phone: str = Field(default="", max_length=40)
+    email: str = Field(default="", max_length=120)
+    emergency_contact: str = Field(default="", max_length=120)
+
+
+class PasswordChangeRequest(BaseModel):
+    old_password: str = Field(min_length=4, max_length=128)
+    new_password: str = Field(min_length=6, max_length=128)
+
+
 class AssignmentCreate(BaseModel):
     questionnaire_id: int
     user_id: int
@@ -177,6 +213,43 @@ def parse_json(value: Optional[str], fallback: Any) -> Any:
     return json.loads(value)
 
 
+def ensure_profile(connection: sqlite3.Connection, user_id: int, consent_privacy: bool = False) -> None:
+    connection.execute(
+        """
+        INSERT OR IGNORE INTO user_profiles (user_id, consent_privacy, updated_at)
+        VALUES (?, ?, ?)
+        """,
+        (user_id, 1 if consent_privacy else 0, now_iso()),
+    )
+
+
+def profile_payload(user_row: sqlite3.Row, profile_row: Optional[sqlite3.Row]) -> dict[str, Any]:
+    profile = row_to_dict(profile_row) or {}
+    return {
+        **public_user(user_row),
+        "age_group": profile.get("age_group", ""),
+        "gender": profile.get("gender", ""),
+        "education_stage": profile.get("education_stage", ""),
+        "school": profile.get("school", ""),
+        "major_interest": profile.get("major_interest", ""),
+        "assessment_goal": profile.get("assessment_goal", ""),
+        "phone": profile.get("phone", ""),
+        "email": profile.get("email", ""),
+        "emergency_contact": profile.get("emergency_contact", ""),
+        "consent_privacy": bool(profile.get("consent_privacy", 0)),
+        "profile_updated_at": profile.get("updated_at", ""),
+    }
+
+
+def get_profile(connection: sqlite3.Connection, user_id: int) -> dict[str, Any]:
+    user_row = connection.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    if not user_row:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    ensure_profile(connection, user_id)
+    profile_row = connection.execute("SELECT * FROM user_profiles WHERE user_id = ?", (user_id,)).fetchone()
+    return profile_payload(user_row, profile_row)
+
+
 def create_schema(connection: sqlite3.Connection) -> None:
     connection.executescript(
         """
@@ -196,6 +269,21 @@ def create_schema(connection: sqlite3.Connection) -> None:
             user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             created_at TEXT NOT NULL,
             expires_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS user_profiles (
+            user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            age_group TEXT NOT NULL DEFAULT '',
+            gender TEXT NOT NULL DEFAULT '',
+            education_stage TEXT NOT NULL DEFAULT '',
+            school TEXT NOT NULL DEFAULT '',
+            major_interest TEXT NOT NULL DEFAULT '',
+            assessment_goal TEXT NOT NULL DEFAULT '',
+            phone TEXT NOT NULL DEFAULT '',
+            email TEXT NOT NULL DEFAULT '',
+            emergency_contact TEXT NOT NULL DEFAULT '',
+            consent_privacy INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
         );
 
         CREATE TABLE IF NOT EXISTS questionnaires (
@@ -294,6 +382,12 @@ def create_schema(connection: sqlite3.Connection) -> None:
     )
 
 
+def ensure_profiles_for_existing_users(connection: sqlite3.Connection) -> None:
+    rows = connection.execute("SELECT id FROM users").fetchall()
+    for row in rows:
+        ensure_profile(connection, row["id"], False)
+
+
 def seed_if_empty(connection: sqlite3.Connection) -> None:
     exists = connection.execute("SELECT COUNT(*) AS count FROM users").fetchone()["count"]
     if exists:
@@ -318,6 +412,21 @@ def seed_if_empty(connection: sqlite3.Connection) -> None:
     dev_id = connection.execute("SELECT id FROM users WHERE username = ?", ("dev",)).fetchone()["id"]
     user_id = connection.execute("SELECT id FROM users WHERE username = ?", ("user",)).fetchone()["id"]
     user2_id = connection.execute("SELECT id FROM users WHERE username = ?", ("user2",)).fetchone()["id"]
+
+    seed_profiles = [
+        (dev_id, "", "", "", "", "系统维护与数据安全", "平台调试、数据库维护与接口验证", "", "dev@example.local", "", 1),
+        (counselor_id, "", "", "", "", "心理咨询与职业规划", "测评部署、报告审核与咨询跟进", "", "counselor@example.local", "", 1),
+        (user_id, "高中阶段", "未填写", "高三", "示例中学", "职业规划、升学选择", "了解职业成熟度并制定升学行动计划", "", "user@example.local", "家长 13800000000", 1),
+        (user2_id, "高中阶段", "未填写", "高三", "示例中学", "兴趣探索", "了解兴趣倾向，为专业选择提供参考", "", "user2@example.local", "", 1),
+    ]
+    for item in seed_profiles:
+        connection.execute(
+            """
+            INSERT INTO user_profiles (user_id, age_group, gender, education_stage, school, major_interest, assessment_goal, phone, email, emergency_contact, consent_privacy, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (*item, now_iso()),
+        )
 
     questionnaires = [
         {
@@ -528,6 +637,7 @@ def startup() -> None:
     with db() as connection:
         create_schema(connection)
         seed_if_empty(connection)
+        ensure_profiles_for_existing_users(connection)
 
 
 @app.get("/api/health")
@@ -549,13 +659,115 @@ def login(payload: LoginRequest) -> dict[str, Any]:
             "INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)",
             (token, user["id"], now_iso()),
         )
+        ensure_profile(connection, user["id"])
         log_audit(connection, user["id"], "login", "session", None)
         return {"token": token, "user": public_user(user), "permissions": sorted(ROLE_PERMISSIONS[user["role"]])}
+
+
+@app.post("/api/auth/register")
+def register(payload: RegisterRequest) -> dict[str, Any]:
+    if not payload.consent_privacy:
+        raise HTTPException(status_code=400, detail="注册前必须阅读并同意隐私与测评说明")
+    with db() as connection:
+        exists = connection.execute("SELECT id FROM users WHERE username = ?", (payload.username,)).fetchone()
+        if exists:
+            raise HTTPException(status_code=409, detail="该账号已被使用")
+        cursor = connection.execute(
+            """
+            INSERT INTO users (username, display_name, role, password_hash, department, created_at)
+            VALUES (?, ?, 'user', ?, ?, ?)
+            """,
+            (payload.username, payload.display_name, hash_password(payload.password), payload.department, now_iso()),
+        )
+        user_id = cursor.lastrowid
+        connection.execute(
+            """
+            INSERT INTO user_profiles (user_id, age_group, gender, education_stage, school, major_interest, assessment_goal, phone, email, emergency_contact, consent_privacy, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+            """,
+            (
+                user_id,
+                payload.age_group,
+                payload.gender,
+                payload.education_stage,
+                payload.school,
+                payload.major_interest,
+                payload.assessment_goal,
+                payload.phone,
+                payload.email,
+                payload.emergency_contact,
+                now_iso(),
+            ),
+        )
+        token = secrets.token_urlsafe(32)
+        connection.execute("INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)", (token, user_id, now_iso()))
+        user = connection.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        log_audit(connection, user_id, "register", "user", user_id, {"role": "user"})
+        return {"token": token, "user": public_user(user), "permissions": sorted(ROLE_PERMISSIONS["user"])}
+
+
+@app.post("/api/auth/logout")
+def logout(authorization: Optional[str] = Header(default=None), user: dict[str, Any] = Depends(get_current_user)) -> dict[str, str]:
+    token = authorization.removeprefix("Bearer ").strip() if authorization else ""
+    with db() as connection:
+        connection.execute("DELETE FROM sessions WHERE token = ?", (token,))
+        log_audit(connection, user["id"], "logout", "session", None)
+        return {"status": "logged_out"}
 
 
 @app.get("/api/auth/me")
 def me(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
     return {"user": user, "permissions": sorted(ROLE_PERMISSIONS[user["role"]])}
+
+
+@app.get("/api/profile")
+def read_profile(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
+    with db() as connection:
+        return get_profile(connection, user["id"])
+
+
+@app.put("/api/profile")
+def update_profile(payload: ProfileUpdate, user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
+    with db() as connection:
+        connection.execute(
+            "UPDATE users SET display_name = ?, department = ? WHERE id = ?",
+            (payload.display_name, payload.department, user["id"]),
+        )
+        ensure_profile(connection, user["id"])
+        connection.execute(
+            """
+            UPDATE user_profiles
+            SET age_group = ?, gender = ?, education_stage = ?, school = ?, major_interest = ?, assessment_goal = ?, phone = ?, email = ?, emergency_contact = ?, updated_at = ?
+            WHERE user_id = ?
+            """,
+            (
+                payload.age_group,
+                payload.gender,
+                payload.education_stage,
+                payload.school,
+                payload.major_interest,
+                payload.assessment_goal,
+                payload.phone,
+                payload.email,
+                payload.emergency_contact,
+                now_iso(),
+                user["id"],
+            ),
+        )
+        log_audit(connection, user["id"], "update", "profile", user["id"])
+        return get_profile(connection, user["id"])
+
+
+@app.post("/api/profile/password")
+def change_password(payload: PasswordChangeRequest, user: dict[str, Any] = Depends(get_current_user)) -> dict[str, str]:
+    with db() as connection:
+        row = connection.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
+        if not row or not verify_password(payload.old_password, row["password_hash"]):
+            raise HTTPException(status_code=400, detail="原密码不正确")
+        connection.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(payload.new_password), user["id"]))
+        connection.execute("DELETE FROM sessions WHERE user_id = ?", (user["id"],))
+        log_audit(connection, user["id"], "change_password", "user", user["id"])
+        return {"status": "password_changed"}
 
 
 @app.get("/api/dashboard")
