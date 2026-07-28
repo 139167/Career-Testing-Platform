@@ -419,12 +419,34 @@ td { color: #26344f; }
   background: linear-gradient(180deg, #ffffff, #fbfdff);
 }
 .report-title, .report-card footer { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+.report-title small { display: block; color: #718098; margin-top: 5px; font-weight: 700; }
 .report-card p { color: #5f6e84; line-height: 1.7; }
+.report-score-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+.report-score-strip div {
+  padding: 12px;
+  border-radius: 14px;
+  background: #f4f8ff;
+  border: 1px solid #dfe8f4;
+}
+.report-score-strip span { display: block; color: #718098; font-size: 12px; font-weight: 800; margin-bottom: 6px; }
+.report-score-strip b { color: #123a6d; font-size: 18px; }
+.top-dimensions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.top-dimensions span { padding: 7px 10px; border-radius: 999px; background: #eaf2ff; color: #1450b8; font-weight: 900; font-size: 12px; }
 .recommend { background: #f4f8ff; border-radius: 14px; padding: 12px; }
 .dimension-bars { display: grid; gap: 9px; margin: 14px 0; }
 .dimension-bars > div { display: grid; grid-template-columns: 86px 1fr 32px; gap: 10px; align-items: center; font-size: 13px; }
+.report-chart > div { grid-template-columns: minmax(118px, 0.36fr) 1fr 48px; }
+.dimension-bars > div > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dimension-bars div div { height: 8px; border-radius: 99px; background: #e8eef7; overflow: hidden; }
 .dimension-bars i { display: block; height: 100%; background: linear-gradient(90deg, #2c6bea, #28c6ff); border-radius: inherit; }
+.dimension-notes { display: grid; gap: 8px; margin-top: 12px; }
+.dimension-notes p { margin: 0; padding: 10px 12px; border-radius: 12px; background: #fbfdff; border: 1px solid #e0e8f2; }
+.action-list { margin: 12px 0 0; padding: 14px 18px 14px 32px; border-radius: 14px; background: #f7faff; color: #52627a; line-height: 1.7; }
 .report-card footer { color: #738299; font-size: 13px; border-top: 1px solid #edf1f6; padding-top: 12px; margin-top: 10px; }
 .note-box { margin-top: 12px; padding: 12px; border-radius: 14px; background: #ecfdf3; color: #08714b; }
 .prescription { display: grid; gap: 10px; padding: 16px; border-radius: 18px; background: #f7faff; border: 1px solid #dfe8f4; }

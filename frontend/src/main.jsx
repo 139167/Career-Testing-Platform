@@ -76,6 +76,39 @@ function formatDate(value) {
   return value.slice(0, 10)
 }
 
+function formatChartWidth(value, chart = []) {
+  const max = Math.max(1, ...chart.map((item) => Number(item.value) || 0))
+  return `${Math.min(100, ((Number(value) || 0) / max) * 100)}%`
+}
+
+async function openPrintableReport(report, api) {
+  const target = window.open('', '_blank')
+  if (target) {
+    target.document.open()
+    target.document.write('<p style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;padding:24px;color:#1f2a44;">正在生成打印版报告...</p>')
+    target.document.close()
+  }
+
+  const html = await api.text(`/api/reports/${report.id}/print`)
+  if (target) {
+    target.document.open()
+    target.document.write(html)
+    target.document.close()
+    target.focus()
+    return
+  }
+
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `report-R${String(report.id).padStart(6, '0')}.html`
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
+
 function Badge({ children, tone = 'blue' }) {
   return <span className={`badge badge-${tone}`}>{children}</span>
 }
@@ -92,13 +125,19 @@ function EmptyState({ title = '暂无数据', hint = '完成一次操作后，�
 
 function useApi(session) {
   return useMemo(() => {
+    function headers(extra = {}) {
+      return {
+        ...(session?.token ? { Authorization: `Bearer ${session.token}` } : {}),
+        ...extra,
+      }
+    }
+
     async function request(path, options = {}) {
       const response = await fetch(`${API_BASE}${path}`, {
         ...options,
         headers: {
           'Content-Type': 'application/json',
-          ...(session?.token ? { Authorization: `Bearer ${session.token}` } : {}),
-          ...(options.headers || {}),
+          ...headers(options.headers || {}),
         },
       })
       const payload = await response.json().catch(() => ({}))
@@ -107,7 +146,20 @@ function useApi(session) {
       }
       return payload
     }
-    return { request }
+
+    async function text(path, options = {}) {
+      const response = await fetch(`${API_BASE}${path}`, {
+        ...options,
+        headers: headers(options.headers || {}),
+      })
+      const payload = await response.text()
+      if (!response.ok) {
+        throw new Error(payload || '请求失败')
+      }
+      return payload
+    }
+
+    return { request, text }
   }, [session])
 }
 
@@ -333,7 +385,7 @@ function Shell({ session, onLogout }) {
 }
 
 function Content({ active, session, data, api, action }) {
-  if (active === 'overview') return <Overview session={session} data={data} />
+  if (active === 'overview') return <Overview session={session} data={data} api={api} action={action} />
   if (active === 'profile') return <ProfileManager data={data} api={api} action={action} />
   if (active === 'tests') return <Tests data={data} api={api} action={action} />
   if (active === 'deploy') return <Deploy data={data} api={api} action={action} />
@@ -346,7 +398,7 @@ function Content({ active, session, data, api, action }) {
   return null
 }
 
-function Overview({ session, data }) {
+function Overview({ session, data, api, action }) {
   const roleCopy = {
     developer: '维护系统稳定、核验评分逻辑、跟踪数据库与反馈工单。',
     counselor: '部署测评任务、审核个人报告，并向用户给出咨询建议。',
@@ -372,7 +424,7 @@ function Overview({ session, data }) {
       </div>
       <div className="two-columns">
         <Panel title="最近报告" icon={FileText}>
-          <ReportList reports={data.reports?.slice(0, 3)} compact />
+          <ReportList reports={data.reports?.slice(0, 3)} compact api={api} action={action} />
         </Panel>
         <Panel title="OA 待办与提醒" icon={ClipboardCheck}>
           <Timeline assignments={data.assignments} feedback={data.feedback} />
@@ -705,7 +757,7 @@ function DebugPanel({ data, api, action }) {
       method: 'POST',
       body: JSON.stringify({
         questionnaire_id: questionnaire.id,
-        answers: detail.questions.map((question, index) => ({ question_id: question.id, value: (index % 2) + 4 })),
+        answers: detail.questions.map((question) => ({ question_id: question.id, value: question.options[0]?.value ?? 1 })),
       }),
     })
   }
@@ -737,7 +789,7 @@ function Reports({ session, data, api, action }) {
   const [note, setNote] = useState({})
   return (
     <section className="stack">
-      <ReportList reports={data.reports} />
+      <ReportList reports={data.reports} api={api} action={action} />
       {session.user.role !== 'user' && (
         <Panel title="咨询建议 / 处方留存" icon={Stethoscope}>
           <div className="prescription-list">
@@ -758,26 +810,66 @@ function Reports({ session, data, api, action }) {
   )
 }
 
-function ReportList({ reports = [], compact = false }) {
+function ReportList({ reports = [], compact = false, api, action }) {
   if (!reports?.length) return <EmptyState title="暂无报告" />
   return (
     <div className="report-grid">
-      {reports.map((report) => (
-        <article className="report-card" key={report.id}>
-          <div className="report-title"><strong>{report.title}</strong><Badge tone={report.status === 'reviewed' ? 'green' : 'orange'}>{statusMap[report.status]}</Badge></div>
-          <p>{report.summary}</p>
-          {!compact && <p className="recommend">建议：{report.recommendation}</p>}
-          <div className="dimension-bars">
-            {Object.entries(report.dimensions || {}).map(([name, value]) => (
-              <div key={name}><span>{name}</span><div><i style={{ width: `${Math.min(100, value * 20)}%` }} /></div><b>{value}</b></div>
-            ))}
-          </div>
-          <footer>
-            <span>{report.user_name}</span><span>总分 {report.score} · {report.level}</span>
-          </footer>
-          {report.counselor_note && <div className="note-box">咨询师建议：{report.counselor_note}</div>}
-        </article>
-      ))}
+      {reports.map((report) => {
+        const chart = report.chart?.length
+          ? report.chart
+          : Object.entries(report.dimensions || {}).map(([label, value]) => ({ label, value }))
+        const topDimensions = report.top_dimensions || []
+        const actions = report.actions || []
+        return (
+          <article className="report-card" key={report.id}>
+            <div className="report-title">
+              <div>
+                <strong>{report.title}</strong>
+                <small>{report.questionnaire_title} · {report.user_name}</small>
+              </div>
+              <Badge tone={report.status === 'reviewed' ? 'green' : 'orange'}>{statusMap[report.status]}</Badge>
+            </div>
+            <div className="report-score-strip">
+              <div><span>核心结果</span><b>{report.level}</b></div>
+              <div><span>分值/类型</span><b>{report.score}</b></div>
+              <div><span>生成日期</span><b>{formatDate(report.created_at)}</b></div>
+            </div>
+            <p>{report.summary}</p>
+            {!!topDimensions.length && !compact && (
+              <div className="top-dimensions">
+                {topDimensions.map(([name, value]) => <span key={name}>{name} · {value}</span>)}
+              </div>
+            )}
+            {!compact && <p className="recommend">建议：{report.recommendation}</p>}
+            <div className="dimension-bars report-chart">
+              {chart.map((item) => (
+                <div key={item.label}>
+                  <span title={item.label}>{item.label}</span>
+                  <div><i style={{ width: formatChartWidth(item.value, chart) }} /></div>
+                  <b>{item.value}</b>
+                </div>
+              ))}
+            </div>
+            {!compact && !!Object.keys(report.dimension_descriptions || {}).length && (
+              <div className="dimension-notes">
+                {Object.entries(report.dimension_descriptions).slice(0, 3).map(([name, text]) => (
+                  <p key={name}><strong>{name}：</strong>{text}</p>
+                ))}
+              </div>
+            )}
+            {!compact && !!actions.length && (
+              <ol className="action-list">
+                {actions.map((item) => <li key={item}>{item}</li>)}
+              </ol>
+            )}
+            <footer>
+              <span>报告编号 R{String(report.id).padStart(6, '0')}</span>
+              {!compact && api && action && <button className="link-button" onClick={() => action(() => openPrintableReport(report, api), '打印版报告已打开，可使用浏览器另存为 PDF。')}>打印 / 另存为 PDF</button>}
+            </footer>
+            {report.counselor_note && <div className="note-box">咨询师建议：{report.counselor_note}</div>}
+          </article>
+        )
+      })}
     </div>
   )
 }

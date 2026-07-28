@@ -35,10 +35,8 @@
 
 ```bash
 cd backend
-/usr/bin/python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+/usr/bin/python3 -m pip install --user -r requirements.txt
+/usr/bin/python3 -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 健康检查：`http://127.0.0.1:8000/api/health`
@@ -49,23 +47,22 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
 ```bash
 cd backend
-source .venv/bin/activate
 
 # 创建咨询师账号
-python manage_accounts.py create-staff --role counselor --username teacher01 --display-name 王老师 --department 心理咨询中心
+/usr/bin/python3 manage_accounts.py create-staff --role counselor --username teacher01 --display-name 王老师 --department 心理咨询中心
 
 # 创建开发者账号
-python manage_accounts.py create-staff --role developer --username maintainer01 --display-name 维护人员 --department 平台技术部
+/usr/bin/python3 manage_accounts.py create-staff --role developer --username maintainer01 --display-name 维护人员 --department 平台技术部
 
 # 列出工作人员账号
-python manage_accounts.py list-staff
+/usr/bin/python3 manage_accounts.py list-staff
 
 # 重置工作人员密码
-python manage_accounts.py set-password --username teacher01
+/usr/bin/python3 manage_accounts.py set-password --username teacher01
 
 # 停用/启用工作人员账号
-python manage_accounts.py disable --username teacher01
-python manage_accounts.py enable --username teacher01
+/usr/bin/python3 manage_accounts.py disable --username teacher01
+/usr/bin/python3 manage_accounts.py enable --username teacher01
 ```
 
 ### 2. 启动前端
@@ -77,6 +74,18 @@ npm run dev
 ```
 
 默认访问：`http://127.0.0.1:5173`
+
+## 真实参考量表
+
+后端启动时会将 `Test Reference/` 中参考 PDF 整理出的真实卷子写入 SQLite，已有相同 `code` 的问卷不会重复插入。当前内置量表包括：
+
+- 职业成熟度量表：51 题，按职业信息应用、职业认知、自我认知、个人调适等维度评分，包含反向题处理。
+- 职业价值倾向测量：41 题，按技术/职能、管理、自主、安全、服务、挑战、生活、创造八类职业价值倾向评分。
+- 升学选择测验：45 组 A/B/△ 选择题，生成升学兴趣范畴排序。
+- 职业兴趣测量：基于霍兰德 R/I/A/S/E/C 六型兴趣，生成前三兴趣代码。
+- 职业人格类型测量：60 道二选一题，生成 E/I、S/N、T/F、J/P 偏好类型。
+
+量表题目和选项存放在 SQLite；专用评分逻辑集中在 `backend/assessments/engine.py`，题目原始数据存放在 `backend/assessments/assessment_data.json`。报告会保存结构化维度、前三维度、行动建议和图表数据，并提供“打印 / 另存为 PDF”的 HTML 打印版报告。
 
 ## 核心业务流程
 
@@ -95,13 +104,15 @@ npm run dev
 
 ```text
 backend/
-  app/main.py           # FastAPI API、SQLite schema、种子数据和业务逻辑
-  manage_accounts.py    # 服务器端开发者/咨询师账号管理命令
-  requirements.txt      # Python 依赖
+  app/main.py                         # FastAPI API、SQLite schema、种子数据和业务逻辑
+  assessments/engine.py               # 真实参考量表专用评分与打印报告模板
+  assessments/assessment_data.json     # 从参考 PDF 整理出的量表题目、维度和评分映射
+  manage_accounts.py                  # 服务器端开发者/咨询师账号管理命令
+  requirements.txt                    # Python 依赖
 frontend/
-  src/main.jsx          # React 应用入口和页面组件
-  src/styles.css        # OA 风格界面样式
-  package.json          # 前端依赖与脚本
+  src/main.jsx                        # React 应用入口和页面组件
+  src/styles.css                      # OA 风格界面样式
+  package.json                        # 前端依赖与脚本
 ```
 
 ## 原始规划

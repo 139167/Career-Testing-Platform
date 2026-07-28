@@ -10,9 +10,11 @@ from hashlib import pbkdf2_hmac
 from pathlib import Path
 from typing import Any, Optional, Union
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+
+from assessments.engine import ASSESSMENTS, printable_report_html, score_assessment
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
@@ -294,6 +296,7 @@ def create_schema(connection: sqlite3.Connection) -> None:
 
         CREATE TABLE IF NOT EXISTS questionnaires (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
+            code TEXT UNIQUE,
             title TEXT NOT NULL,
             category TEXT NOT NULL,
             description TEXT NOT NULL,
@@ -361,6 +364,7 @@ def create_schema(connection: sqlite3.Connection) -> None:
             title TEXT NOT NULL,
             summary TEXT NOT NULL,
             recommendation TEXT NOT NULL,
+            report_data_json TEXT NOT NULL DEFAULT '{}',
             counselor_note TEXT NOT NULL DEFAULT '',
             status TEXT NOT NULL CHECK(status IN ('generated', 'reviewed')),
             created_at TEXT NOT NULL,
@@ -404,6 +408,18 @@ def ensure_profiles_for_existing_users(connection: sqlite3.Connection) -> None:
     rows = connection.execute("SELECT id FROM users").fetchall()
     for row in rows:
         ensure_profile(connection, row["id"], False)
+
+
+def ensure_column(connection: sqlite3.Connection, table: str, column: str, definition: str) -> None:
+    columns = {row["name"] for row in connection.execute(f"PRAGMA table_info({table})").fetchall()}
+    if column not in columns:
+        connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+
+def migrate_existing_schema(connection: sqlite3.Connection) -> None:
+    ensure_column(connection, "questionnaires", "code", "TEXT")
+    ensure_column(connection, "reports", "report_data_json", "TEXT NOT NULL DEFAULT '{}'")
+    connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_questionnaires_code ON questionnaires(code) WHERE code IS NOT NULL")
 
 
 def seed_if_empty(connection: sqlite3.Connection) -> None:
@@ -538,6 +554,40 @@ def seed_if_empty(connection: sqlite3.Connection) -> None:
     )
 
 
+def seed_reference_assessments(connection: sqlite3.Connection) -> None:
+    creator = connection.execute("SELECT id FROM users WHERE role = 'counselor' ORDER BY id LIMIT 1").fetchone()
+    creator_id = creator["id"] if creator else None
+    for code, assessment in ASSESSMENTS.items():
+        exists = connection.execute("SELECT id FROM questionnaires WHERE code = ?", (code,)).fetchone()
+        if exists:
+            continue
+        cursor = connection.execute(
+            """
+            INSERT INTO questionnaires (code, title, category, description, status, created_by, created_at)
+            VALUES (?, ?, ?, ?, 'active', ?, ?)
+            """,
+            (code, assessment["title"], assessment["category"], assessment["description"], creator_id, now_iso()),
+        )
+        questionnaire_id = cursor.lastrowid
+        for index, item in enumerate(assessment["questions"], start=1):
+            question_cursor = connection.execute(
+                """
+                INSERT INTO questions (questionnaire_id, text, dimension, sort_order)
+                VALUES (?, ?, ?, ?)
+                """,
+                (questionnaire_id, item["text"], item["dimension"], index),
+            )
+            question_id = question_cursor.lastrowid
+            for option_index, option in enumerate(item["options"], start=1):
+                connection.execute(
+                    """
+                    INSERT INTO options (question_id, label, value, sort_order)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (question_id, option["label"], option["value"], option_index),
+                )
+
+
 def log_audit(connection: sqlite3.Connection, actor_id: Optional[int], action: str, entity_type: str, entity_id: Optional[int] = None, metadata: Optional[dict[str, Any]] = None) -> None:
     connection.execute(
         """
@@ -621,19 +671,55 @@ def resolve_response_context(connection: sqlite3.Connection, assignment_id: Opti
     return None, questionnaire_id, user["id"]
 
 
+def get_valid_answer_values(connection: sqlite3.Connection, question_ids: set[int]) -> dict[int, set[int]]:
+    if not question_ids:
+        return {}
+    placeholders = ",".join("?" for _ in question_ids)
+    rows = connection.execute(
+        f"SELECT question_id, value FROM options WHERE question_id IN ({placeholders})",
+        tuple(question_ids),
+    ).fetchall()
+    valid_values: dict[int, set[int]] = {question_id: set() for question_id in question_ids}
+    for row in rows:
+        valid_values[row["question_id"]].add(row["value"])
+    return valid_values
+
+
 def validate_answer_subset(connection: sqlite3.Connection, questionnaire_id: int, answers: list[AnswerItem]) -> None:
     question_rows = connection.execute("SELECT id FROM questions WHERE questionnaire_id = ?", (questionnaire_id,)).fetchall()
     valid_ids = {row["id"] for row in question_rows}
+    valid_values = get_valid_answer_values(connection, valid_ids)
     for answer in answers:
         if answer.question_id not in valid_ids:
             raise HTTPException(status_code=400, detail="草稿包含无效题目")
-        if answer.value < 1 or answer.value > 5:
-            raise HTTPException(status_code=400, detail="答案分值必须在 1-5 之间")
+        if answer.value not in valid_values.get(answer.question_id, set()):
+            raise HTTPException(status_code=400, detail="草稿包含无效选项")
 
 
-def calculate_score(connection: sqlite3.Connection, questionnaire_id: int, answers: list[AnswerItem]) -> tuple[int, str, dict[str, int], str, str]:
+def normalize_answers_for_scoring(question_rows: list[sqlite3.Row], answers: list[AnswerItem]) -> list[dict[str, int]]:
+    order_by_id = {row["id"]: index for index, row in enumerate(question_rows, start=1)}
+    return [{"question_id": order_by_id[answer.question_id], "value": answer.value} for answer in answers]
+
+
+def report_view_payload(row: sqlite3.Row) -> dict[str, Any]:
+    item = row_to_dict(row) or {}
+    dimensions = parse_json(item.pop("dimensions_json", "{}"), {})
+    report_data = parse_json(item.pop("report_data_json", "{}"), {})
+    report_data.setdefault("dimensions", dimensions)
+    report_data.setdefault("score", item.get("score"))
+    report_data.setdefault("level", item.get("level"))
+    report_data.setdefault("summary", item.get("summary", ""))
+    report_data.setdefault("recommendation", item.get("recommendation", ""))
+    return {**item, **report_data, "dimensions": report_data.get("dimensions", dimensions)}
+
+
+def calculate_score(connection: sqlite3.Connection, questionnaire_id: int, answers: list[AnswerItem]) -> tuple[float, str, dict[str, Any], str, str, dict[str, Any]]:
+    questionnaire = connection.execute(
+        "SELECT code FROM questionnaires WHERE id = ?",
+        (questionnaire_id,),
+    ).fetchone()
     question_rows = connection.execute(
-        "SELECT id, dimension FROM questions WHERE questionnaire_id = ?",
+        "SELECT id, dimension FROM questions WHERE questionnaire_id = ? ORDER BY sort_order",
         (questionnaire_id,),
     ).fetchall()
     dimensions_by_question = {row["id"]: row["dimension"] for row in question_rows}
@@ -644,14 +730,16 @@ def calculate_score(connection: sqlite3.Connection, questionnaire_id: int, answe
     missing = [question_id for question_id in dimensions_by_question if question_id not in submitted]
     if missing:
         raise HTTPException(status_code=400, detail="仍有题目未作答")
+    validate_answer_subset(connection, questionnaire_id, answers)
+
+    code = questionnaire["code"] if questionnaire else None
+    if code in ASSESSMENTS:
+        report = score_assessment(code, normalize_answers_for_scoring(question_rows, answers))
+        return report["score"], report["level"], report["dimensions"], report["summary"], report["recommendation"], report
 
     total = 0
     dimension_scores: dict[str, int] = {}
     for question_id, value in submitted.items():
-        if question_id not in dimensions_by_question:
-            raise HTTPException(status_code=400, detail="答案包含无效题目")
-        if value < 1 or value > 5:
-            raise HTTPException(status_code=400, detail="答案分值必须在 1-5 之间")
         total += value
         dimension = dimensions_by_question[question_id]
         dimension_scores[dimension] = dimension_scores.get(dimension, 0) + value
@@ -670,15 +758,28 @@ def calculate_score(connection: sqlite3.Connection, questionnaire_id: int, answe
         level = "需要支持"
         summary = "测评结果显示，你在相关领域仍处于探索阶段，可能需要更多信息、陪伴或专业支持。"
         recommendation = "建议与咨询师进一步沟通，拆解困惑来源，并制定更小、更可执行的改进步骤。"
-    return total, level, dimension_scores, summary, recommendation
+    report = {
+        "score": total,
+        "level": level,
+        "dimensions": dimension_scores,
+        "summary": summary,
+        "recommendation": recommendation,
+        "top_dimensions": sorted(dimension_scores.items(), key=lambda x: x[1], reverse=True)[:3],
+        "dimension_descriptions": {},
+        "actions": ["与咨询师沟通报告结果。", "选择一个高分维度形成行动计划。"],
+        "chart": [{"label": key, "value": value} for key, value in dimension_scores.items()],
+    }
+    return total, level, dimension_scores, summary, recommendation, report
 
 
 @app.on_event("startup")
 def startup() -> None:
     with db() as connection:
         create_schema(connection)
+        migrate_existing_schema(connection)
         seed_if_empty(connection)
         ensure_profiles_for_existing_users(connection)
+        seed_reference_assessments(connection)
 
 
 @app.get("/api/health")
@@ -1024,7 +1125,7 @@ def submit_response(payload: SubmitResponseRequest, user: dict[str, Any] = Depen
         if assignment and assignment["status"] == "completed":
             raise HTTPException(status_code=409, detail="该测评任务已完成，不能重复提交")
 
-        total, level, dimensions, summary, recommendation = calculate_score(connection, questionnaire_id, payload.answers)
+        total, level, dimensions, summary, recommendation, report_data = calculate_score(connection, questionnaire_id, payload.answers)
         cursor = connection.execute(
             """
             INSERT INTO responses (assignment_id, questionnaire_id, user_id, answers_json, score, level, dimensions_json, created_at)
@@ -1045,10 +1146,19 @@ def submit_response(payload: SubmitResponseRequest, user: dict[str, Any] = Depen
         questionnaire = connection.execute("SELECT title FROM questionnaires WHERE id = ?", (questionnaire_id,)).fetchone()
         report_cursor = connection.execute(
             """
-            INSERT INTO reports (response_id, user_id, questionnaire_id, title, summary, recommendation, status, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, 'generated', ?)
+            INSERT INTO reports (response_id, user_id, questionnaire_id, title, summary, recommendation, report_data_json, status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'generated', ?)
             """,
-            (response_id, response_user_id, questionnaire_id, f"{questionnaire['title']}测评报告", summary, recommendation, now_iso()),
+            (
+                response_id,
+                response_user_id,
+                questionnaire_id,
+                f"{questionnaire['title']}测评报告",
+                summary,
+                recommendation,
+                json.dumps(report_data, ensure_ascii=False),
+                now_iso(),
+            ),
         )
         if payload.assignment_id:
             connection.execute(
@@ -1093,12 +1203,41 @@ def reports(user: dict[str, Any] = Depends(require_permission("reports:read"))) 
                 ORDER BY r.created_at DESC
                 """
             ).fetchall()
-        result = []
-        for row in rows:
-            item = row_to_dict(row)
-            item["dimensions"] = parse_json(item.pop("dimensions_json"), {})
-            result.append(item)
-        return result
+        return [report_view_payload(row) for row in rows]
+
+
+@app.get("/api/reports/{report_id}/print")
+def print_report(report_id: int, user: dict[str, Any] = Depends(require_permission("reports:read"))) -> Response:
+    with db() as connection:
+        if user["role"] == "user":
+            row = connection.execute(
+                """
+                SELECT r.*, q.title AS questionnaire_title, u.display_name AS user_name, res.score, res.level, res.dimensions_json
+                FROM reports r
+                JOIN questionnaires q ON q.id = r.questionnaire_id
+                JOIN users u ON u.id = r.user_id
+                JOIN responses res ON res.id = r.response_id
+                WHERE r.id = ? AND r.user_id = ?
+                """,
+                (report_id, user["id"]),
+            ).fetchone()
+        else:
+            row = connection.execute(
+                """
+                SELECT r.*, q.title AS questionnaire_title, u.display_name AS user_name, res.score, res.level, res.dimensions_json
+                FROM reports r
+                JOIN questionnaires q ON q.id = r.questionnaire_id
+                JOIN users u ON u.id = r.user_id
+                JOIN responses res ON res.id = r.response_id
+                WHERE r.id = ?
+                """,
+                (report_id,),
+            ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="报告不存在")
+        report = report_view_payload(row)
+        report["report_no"] = f"R{report['id']:06d}"
+        return Response(content=printable_report_html(report), media_type="text/html; charset=utf-8")
 
 
 @app.post("/api/reports/prescription")
