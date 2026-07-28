@@ -18,14 +18,21 @@ button { cursor: pointer; }
   gap: 40px;
   padding: 64px;
   background:
-    radial-gradient(circle at 15% 20%, rgba(42, 108, 234, 0.22), transparent 34%),
-    linear-gradient(135deg, #0e2854 0%, #173d77 44%, #f4f7fb 44%, #edf2f7 100%);
+    radial-gradient(circle at 18% 18%, rgba(65, 209, 255, 0.22), transparent 30%),
+    radial-gradient(circle at 78% 16%, rgba(44, 107, 234, 0.18), transparent 28%),
+    linear-gradient(135deg, #0b1e3d 0%, #123a6d 58%, #eaf1f8 58%, #f4f7fb 100%);
 }
 
 .login-brand {
   color: white;
   align-self: center;
   max-width: 760px;
+  padding: 34px;
+  border-radius: 30px;
+  background: linear-gradient(135deg, rgba(8, 24, 52, 0.72), rgba(14, 48, 96, 0.42));
+  border: 1px solid rgba(255,255,255,0.14);
+  box-shadow: 0 24px 70px rgba(1, 14, 38, 0.18);
+  backdrop-filter: blur(10px);
 }
 
 .brand-mark {
