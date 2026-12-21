@@ -62,17 +62,24 @@ export function assertSameOrigin(req: NextRequest): void {
   const origin = req.headers.get('origin')
   if (!origin) return
   const allowed = new Set<string>()
-  try {
-    allowed.add(new URL(req.url).origin)
-  } catch {
-    /* ignore */
-  }
-  if (process.env.APP_URL) {
+  const addOrigin = (candidate: string | undefined) => {
+    if (!candidate) return
     try {
-      allowed.add(new URL(process.env.APP_URL).origin)
+      allowed.add(new URL(candidate).origin)
     } catch {
-      /* ignore */
+      /* ignore malformed values */
     }
+  }
+
+  addOrigin(req.url)
+  addOrigin(process.env.APP_URL)
+  // Vercel exposes hostnames without a protocol on every deployment.
+  for (const host of [
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+    process.env.VERCEL_BRANCH_URL,
+    process.env.VERCEL_URL,
+  ]) {
+    if (host) addOrigin(`https://${host}`)
   }
   if (!allowed.has(origin)) {
     throw new ApiError(403, '跨站请求被拒绝')

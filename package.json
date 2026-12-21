@@ -17,7 +17,8 @@
     "db:seed": "tsx src/scripts/seed.ts",
     "db:setup": "npm run db:migrate && npm run db:seed",
     "staff": "tsx src/scripts/staff.ts",
-    "smoke": "tsx src/scripts/smoke.ts"
+    "smoke": "tsx src/scripts/smoke.ts",
+    "verify:deploy": "tsx src/scripts/verify-deployment.ts"
   },
   "dependencies": {
     "drizzle-orm": "0.45.4",

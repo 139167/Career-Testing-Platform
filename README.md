@@ -97,28 +97,37 @@ npm run smoke          # 见下：需要本地数据库 + 已启动的 npm run d
 
 `npm run smoke` 会向 `http://localhost:3000` 发起真实的 HTTP 请求，覆盖注册/登录、Cookie 属性、草稿保存与恢复、部署任务、完整提交、重复提交拒绝、报告与咨询师建议、留言、反馈、导出、改密、限流、注销及级联删除，最后清理自己创建的账号。它只在 localhost 运行（需要时用 `SMOKE_ALLOW_REMOTE=1` 覆盖）。
 
+部署到公网后，可以用只读验收脚本检查线上地址（设置 `VERIFY_USERNAME` / `VERIFY_PASSWORD` 后会额外验证登录与工作台，不会写入业务数据）：
+
+```bash
+npm run verify:deploy -- https://<域名>
+VERIFY_USERNAME=<账号> VERIFY_PASSWORD=<密码> npm run verify:deploy -- https://<域名>
+```
+
 ## 部署到公网（Vercel + Neon）
 
 GitHub Pages 只能托管静态文件，不能运行本项目的 API 与数据库；正确方式是**代码放 GitHub，托管平台从 GitHub 自动部署**。
 
-1. **创建 Neon 数据库**：在 [Neon](https://neon.tech) 新建项目，区域选离香港用户较近的 Singapore。复制带 `-pooler` 的 **pooled** 连接串。
-2. **初始化生产数据库**（在本机执行，连接串只用于这一次命令）：
+> 逐步操作顺序、检查清单与回滚方式见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)。
+
+1. **创建 Neon 数据库**：可以在 Vercel Marketplace 安装 Neon 集成（推荐，会自动把连接串写进项目环境变量），也可以在 [Neon](https://neon.tech) 新建项目，区域选离香港用户较近的 Singapore。应用使用带 `-pooler` 的 **pooled** 连接串。
+2. **初始化生产数据库**（在本机执行，连接串只用于这一次命令）。迁移 / 种子 / 账号管理属于一次性管理操作，建议使用 Neon 的 **direct（不带 `-pooler`）** 连接串：Neon 集成通常会在环境变量里同时提供 `DATABASE_URL_UNPOOLED`，本仓库的 CLI 脚本会自动优先使用它。
 
    ```bash
-   DATABASE_URL='postgresql://...-pooler....neon.tech/...' npm run db:migrate
-   DATABASE_URL='postgresql://...-pooler....neon.tech/...' npm run db:seed
-   DATABASE_URL='postgresql://...-pooler....neon.tech/...' npm run staff -- create-staff \
+   DATABASE_URL='postgresql://...<direct-host>...neon.tech/...' npm run db:migrate
+   DATABASE_URL='postgresql://...<direct-host>...neon.tech/...' npm run db:seed
+   DATABASE_URL='postgresql://...<direct-host>...neon.tech/...' npm run staff -- create-staff \
      --role developer --username <你的开发者用户名> --display-name <姓名> --department 平台技术部
    ```
 
-   建议再用同样的 `DATABASE_URL` 创建一位咨询师账号。迁移脚本使用的数据库用户需要有 DDL 权限。
+   建议再用同样的命令创建一位咨询师账号。迁移脚本使用的数据库用户需要有 DDL 权限。
 3. **导入 Vercel**：在 [Vercel](https://vercel.com) 用 GitHub 账号登录 → Add New Project → 选择这个仓库。框架会自动识别为 Next.js。
 4. **配置环境变量**（Production；Preview 可按需配置）：
    - `DATABASE_URL` = Neon pooled 连接串
    - `APP_URL` = `https://<你的 Vercel 域名>`（例如 `https://career-testing-platform.vercel.app`）
    - `REGISTRATION_OPEN` = `true`
 5. 点击 Deploy。之后每次 push 到 `main` 都会自动重新部署。
-6. 打开 `https://<域名>/api/health` 确认返回 `{"status":"ok"}`，再用服务器端创建的账号登录。
+6. 打开 `https://<域名>/api/health` 确认返回 `{"status":"ok"}`，再运行 `npm run verify:deploy -- https://<域名>` 做完整验收，并用服务器端创建的账号登录。
 
 `vercel.json` 已把函数区域设为香港 `hkg1`（Hobby 套餐只允许单区域）。数据库请尽量选同一区域（如 Neon 的 Singapore / `ap-southeast-1`）。GitHub Actions 的 CI 在 `.github/workflows/ci.yml`，会跑 typecheck、单测和生产构建。
 
