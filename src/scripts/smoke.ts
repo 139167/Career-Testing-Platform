@@ -136,6 +136,14 @@ async function main() {
     // --- page rendering with session cookie ---
     res = await user.request('/app')
     check(res.status === 200 && res.text.includes('今天想更了解自己'), 'authenticated dashboard renders')
+    res = await user.request('/app/profile')
+    check(res.status === 200 && res.text.includes('个人档案'), 'profile page renders')
+    res = await user.request('/app/messages')
+    check(res.status === 200 && res.text.includes('留言记录'), 'messages page renders')
+    res = await user.request('/app/feedback')
+    check(res.status === 200 && res.text.includes('提交问题反馈'), 'feedback page renders')
+    res = await user.request('/app/reports')
+    check(res.status === 200 && res.text.includes('你还没有测评报告'), 'empty reports page renders')
     res = await user.request('/app/tests')
     check(res.status === 200 && res.text.includes(assessment.title), 'assessment list renders the built-in scale')
     res = await user.request(`/app/tests/${questionnaireId}`)
@@ -180,6 +188,14 @@ async function main() {
       body: { username: counselorUsername, password: counselorPassword },
     })
     check(res.status === 200 && res.json.user.role === 'counselor', 'counselor can log in')
+    res = await counselor.request('/app/deploy')
+    check(res.status === 200 && res.text.includes('部署测评'), 'counselor deploy page renders')
+    res = await counselor.request('/app/questionnaires/new')
+    check(res.status === 200 && res.text.includes('创建自定义问卷'), 'counselor questionnaire builder renders')
+    res = await counselor.request('/app/messages')
+    check(res.status === 200 && res.text.includes('留言记录'), 'counselor messages page renders')
+    res = await counselor.request('/app/feedback')
+    check(res.status === 200 && res.text.includes('提交问题反馈'), 'counselor feedback page renders')
     res = await developer.request('/api/auth/login', {
       method: 'POST',
       body: { username: developerUsername, password: developerPassword },
