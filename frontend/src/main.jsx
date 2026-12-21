@@ -81,32 +81,59 @@ function formatChartWidth(value, chart = []) {
   return `${Math.min(100, ((Number(value) || 0) / max) * 100)}%`
 }
 
-async function openPrintableReport(report, api) {
+function escapeHtml(value) {
+  const element = document.createElement('span')
+  element.textContent = value ?? ''
+  return element.innerHTML
+}
+
+function buildPrintablePage(report, sourceCard) {
+  const styles = Array.from(document.querySelectorAll('style, link[rel="stylesheet"]'))
+    .map((node) => {
+      if (node.tagName === 'LINK') return `<link rel="stylesheet" href="${node.href}">`
+      return node.outerHTML
+    })
+    .join('\n')
+  const card = sourceCard.cloneNode(true)
+  card.querySelectorAll('button').forEach((button) => button.remove())
+
+  return `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>${escapeHtml(report.title || '测评报告')}</title>
+${styles}
+<style>
+body { min-width: 0; background: #eef3f8; }
+.print-page { max-width: 960px; margin: 32px auto; padding: 0 24px 32px; }
+.print-actions { margin-bottom: 16px; }
+.print-actions button { padding: 10px 16px; border: 0; border-radius: 12px; background: #245dd8; color: white; font-weight: 700; }
+.print-page .report-card { box-shadow: 0 18px 60px #ccd6e6; }
+@media print {
+  body { background: white; }
+  .print-actions { display: none; }
+  .print-page { max-width: none; margin: 0; padding: 0; }
+  .print-page .report-card { box-shadow: none; }
+}
+</style>
+</head>
+<body>
+<main class="print-page">
+  <div class="print-actions"><button onclick="window.print()">打印 / 另存为 PDF</button></div>
+  ${card.outerHTML}
+</main>
+</body>
+</html>`
+}
+
+async function openPrintableReport(report, sourceCard) {
   const target = window.open('', '_blank')
-  if (target) {
-    target.document.open()
-    target.document.write('<p style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;padding:24px;color:#1f2a44;">正在生成打印版报告...</p>')
-    target.document.close()
-  }
+  if (!target) return
 
-  const html = await api.text(`/api/reports/${report.id}/print`)
-  if (target) {
-    target.document.open()
-    target.document.write(html)
-    target.document.close()
-    target.focus()
-    return
-  }
-
-  const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `report-R${String(report.id).padStart(6, '0')}.html`
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  URL.revokeObjectURL(url)
+  target.document.open()
+  target.document.write(buildPrintablePage(report, sourceCard))
+  target.document.close()
+  target.focus()
 }
 
 function Badge({ children, tone = 'blue' }) {
@@ -864,7 +891,17 @@ function ReportList({ reports = [], compact = false, api, action }) {
             )}
             <footer>
               <span>报告编号 R{String(report.id).padStart(6, '0')}</span>
-              {!compact && api && action && <button className="link-button" onClick={() => action(() => openPrintableReport(report, api), '打印版报告已打开，可使用浏览器另存为 PDF。')}>打印 / 另存为 PDF</button>}
+              {!compact && action && (
+                <button
+                  className="link-button"
+                  onClick={(event) => {
+                    const sourceCard = event.currentTarget.closest('.report-card')
+                    action(() => openPrintableReport(report, sourceCard), '打印版报告已打开，可使用浏览器另存为 PDF。')
+                  }}
+                >
+                  打印 / 另存为 PDF
+                </button>
+              )}
             </footer>
             {report.counselor_note && <div className="note-box">咨询师建议：{report.counselor_note}</div>}
           </article>
