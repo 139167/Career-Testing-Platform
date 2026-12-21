@@ -108,7 +108,9 @@ VERIFY_USERNAME=<账号> VERIFY_PASSWORD=<密码> npm run verify:deploy -- https
 
 GitHub Pages 只能托管静态文件，不能运行本项目的 API 与数据库；正确方式是**代码放 GitHub，托管平台从 GitHub 自动部署**。
 
-> 逐步操作顺序、检查清单与回滚方式见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)。
+> 逐步操作顺序、检查清单与回滚方式见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)；
+> Vercel 申诉期间的备选平台（Railway / Render / 国内服务器）见
+> [docs/ALTERNATIVES.md](docs/ALTERNATIVES.md)。
 
 1. **创建 Neon 数据库**：可以在 Vercel Marketplace 安装 Neon 集成（推荐，会自动把连接串写进项目环境变量），也可以在 [Neon](https://neon.tech) 新建项目，区域选离香港用户较近的 Singapore。应用使用带 `-pooler` 的 **pooled** 连接串。
 2. **初始化生产数据库**（在本机执行，连接串只用于这一次命令）。迁移 / 种子 / 账号管理属于一次性管理操作，建议使用 Neon 的 **direct（不带 `-pooler`）** 连接串：Neon 集成通常会在环境变量里同时提供 `DATABASE_URL_UNPOOLED`，本仓库的 CLI 脚本会自动优先使用它。
