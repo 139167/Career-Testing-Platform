@@ -32,7 +32,7 @@
 
 ## 快速开始（本地）
 
-需要 Node.js 22 和 Docker（用于本地 PostgreSQL）。
+需要 Node.js 22 或 25（推荐使用 `.nvmrc` 指定的 Node 25），以及 Docker（仅用于最省事地启动本地 PostgreSQL）。
 
 ```bash
 cp .env.example .env.local
