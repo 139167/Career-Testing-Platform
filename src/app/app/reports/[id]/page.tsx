@@ -5,6 +5,7 @@ import { getSessionUser } from '@/lib/auth/session'
 import { hasPermission } from '@/lib/auth/permissions'
 import { getReportDetail } from '@/lib/data'
 import { formatDateTime } from '@/lib/format'
+import { scoringGuideFor } from '@/lib/assessments/engine'
 import { StatusBadge } from '@/components/ui'
 import { PrescriptionForm, PrintButton } from '@/components/report-actions'
 
@@ -36,7 +37,7 @@ export default async function ReportDetailPage({ params }: PageProps) {
         <div>
           <p className="eyebrow">测评报告</p>
           <h1>{report.title}</h1>
-          <p>报告仅供自我了解与规划参考，不构成医学诊断。</p>
+          <p>点击下载后，在浏览器打印窗口中选择“存储为 PDF”即可保存。</p>
         </div>
         <div className="page-actions">
           <Link className="btn btn-secondary" href="/app/reports">
@@ -46,11 +47,25 @@ export default async function ReportDetailPage({ params }: PageProps) {
         </div>
       </div>
 
-      <article className="report-card">
+      <article className="report-card report-sheet">
+        <header className="report-letterhead">
+          <div className="report-brand">
+            <span className="report-seal">心</span>
+            <div>
+              <strong>心测</strong>
+              <span>职业与心理测评报告</span>
+            </div>
+          </div>
+          <span className="report-number">R{String(report.id).padStart(6, '0')}</span>
+        </header>
+
+        <div className="report-title-block">
+          <p>{report.questionnaireTitle}</p>
+          <h2>{report.title}</h2>
+        </div>
+
         <div className="report-meta">
-          <span>报告编号：R{String(report.id).padStart(6, '0')}</span>
           <span>用户：{report.userName}</span>
-          <span>测评：{report.questionnaireTitle}</span>
           <span>生成时间：{formatDateTime(report.createdAt)}</span>
           {report.reviewedAt ? <span>审核时间：{formatDateTime(report.reviewedAt)}</span> : null}
           <span>
@@ -60,18 +75,21 @@ export default async function ReportDetailPage({ params }: PageProps) {
 
         <div className="report-hero">
           <div>
-            <span className="small muted">核心结果</span>
+            <span className="report-kicker">核心结果</span>
             <strong className="big">{data?.level ?? report.level}</strong>
             <div className="muted">{data?.summary ?? report.summary}</div>
           </div>
-          <div style={{ textAlign: 'right' }}>
-            <span className="small muted">关键分值</span>
-            <div style={{ fontSize: 28, fontWeight: 700, lineHeight: 1.3 }}>{data?.score ?? report.score}</div>
+          <div className="report-score">
+            <span>关键分值</span>
+            <strong>{data?.score ?? report.score}</strong>
           </div>
         </div>
 
         <section className="report-section">
-          <h2>维度结果</h2>
+          <div className="report-section-head">
+            <h2>维度结果</h2>
+            <span>分值按原始计分单位显示</span>
+          </div>
           {dimensions.length === 0 ? (
             <p className="muted">这份报告没有维度数据。</p>
           ) : (
@@ -90,6 +108,7 @@ export default async function ReportDetailPage({ params }: PageProps) {
               ))}
             </div>
           )}
+          <p className="report-figure-note">柱形长度用于比较本报告内各维度的相对高低，不代表跨量表可比。</p>
           {Object.keys(descriptions).length > 0 ? (
             <dl className="kv" style={{ marginTop: 18 }}>
               {dimensions
@@ -107,11 +126,9 @@ export default async function ReportDetailPage({ params }: PageProps) {
         <section className="report-section">
           <h2>结果解读与行动建议</h2>
           <p>{data?.recommendation || report.recommendation}</p>
-          <ol style={{ paddingLeft: 20, margin: 0 }}>
+          <ol className="report-actions">
             {actions.map((action, index) => (
-              <li key={index} style={{ marginBottom: 6 }}>
-                {action}
-              </li>
+              <li key={index}>{action}</li>
             ))}
           </ol>
         </section>
@@ -140,10 +157,19 @@ export default async function ReportDetailPage({ params }: PageProps) {
           ) : null}
         </section>
 
-        <div className="disclaimer">
-          本报告基于在线测评自动生成，<strong>仅供自我了解、升学与职业规划参考，不替代专业诊断或治疗</strong>。
-          如果你对结果有疑问，或正经历明显困扰，建议与具备资质的心理咨询师或专业人员进一步沟通。
-        </div>
+        <section className="report-section report-method">
+          <h2>计分与阅读说明</h2>
+          <p>{scoringGuideFor(report.questionnaireCode)}</p>
+          <p>请结合自己的真实经历阅读结果。单次作答会受当时状态影响，不宜把任何维度视为固定标签。</p>
+        </section>
+
+        <footer className="report-footer">
+          <div className="disclaimer">
+            本报告基于在线测评自动生成，<strong>仅供自我了解、升学与职业规划参考，不替代专业诊断或治疗</strong>。
+            如果你对结果有疑问，或正经历明显困扰，建议与具备资质的心理咨询师或专业人员进一步沟通。
+          </div>
+          <p>心测 · 职业与心理测评平台 · 报告 R{String(report.id).padStart(6, '0')}</p>
+        </footer>
       </article>
     </div>
   )

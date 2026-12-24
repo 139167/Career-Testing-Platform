@@ -2,11 +2,13 @@
 
 import { useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
+import { Download } from 'lucide-react'
 
 export function PrintButton() {
   return (
     <button className="btn btn-secondary no-print" onClick={() => window.print()} type="button">
-      打印 / 另存为 PDF
+      <Download size={15} />
+      下载 PDF 报告
     </button>
   )
 }
