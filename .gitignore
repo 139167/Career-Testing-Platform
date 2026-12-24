@@ -12,3 +12,5 @@ coverage/
 *.tsbuildinfo
 next-env.d.ts
 npm-debug.log*
+# 原始量表只作本地整理依据，不随代码仓库分发
+Test Reference/
