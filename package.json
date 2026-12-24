@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "engines": {
-    "node": "22.x"
+    "node": "22.x || 25.x"
   },
   "scripts": {
     "dev": "next dev",
@@ -30,12 +30,12 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
-    "@types/node": "^22.10.0",
+    "@types/node": "^25.9.13",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "dotenv": "^16.4.7",
     "drizzle-kit": "0.31.11",
-    "tsx": "^4.19.2",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.0",
     "vitest": "^3.2.0"
   }

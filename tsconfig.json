@@ -22,5 +22,12 @@
     "**/*.tsx",
     ".next/types/**/*.ts"
   ],
-  "exclude": ["node_modules", "backend", "frontend"]
+  "exclude": [
+    "node_modules",
+    ".next",
+    "backend",
+    "frontend",
+    "Test Reference",
+    "**/* 2.*"
+  ]
 }
