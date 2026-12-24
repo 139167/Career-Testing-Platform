@@ -13,8 +13,8 @@
 
 ## 功能
 
-- **用户**：注册 / 登录 / 退出、个人档案、直接开始或继续标准量表、咨询师部署的定向测评、自动保存草稿与断点续答、提交前确认、查看报告、打印 / 另存为 PDF、信息留言、问题反馈、导出个人数据（JSON）、注销账号。
-- **咨询师**：咨询工作台、向普通用户部署问卷、查看并审核报告（填写咨询建议）、创建自定义问卷（5 级李克特）、查看待处理反馈、回复留言。
+- **用户**：注册 / 登录 / 退出、个人档案、直接开始或继续标准量表、咨询师部署的定向测评、自动保存草稿与断点续答、提交前确认、查看报告、导出排版好的 A4 PDF、信息留言、问题反馈、导出个人数据（JSON）、注销账号。
+- **咨询师**：咨询工作台、向普通用户部署问卷、查看并审核报告（填写咨询建议）、在量表题库核对题目与计分口径、创建支持反向题和维度均分的自定义问卷（5 级李克特）、查看待处理反馈、回复留言。
 - **开发者**：系统概览、部署 / 审核 / 新增问卷、查看审计日志、处理反馈。旧版会暴露原始用户表与留言的「数据库管理」页面已移除，改为最小化审计日志。
 - **平台**：角色权限矩阵、服务端会话、登录 / 注册 / 留言 / 反馈限流、同源校验、输入校验、审计日志、隐私说明页面。
 
@@ -74,7 +74,7 @@ npm run staff -- enable --username teacher01
 
 ## 内置量表
 
-题目整理自仓库内 `Test Reference/` 的 5 份参考 PDF。原始题目与计分映射在 `src/lib/assessments/data.json`，计分逻辑在 `src/lib/assessments/engine.ts`。
+题目最初整理自 5 份本地参考 PDF；这些原始文件位于 `Test Reference/`，已加入 `.gitignore`，只保留在作者本机，不随 GitHub 仓库分发。可公开的题目与维度映射在 `src/lib/assessments/data.json`，计分逻辑在 `src/lib/assessments/engine.ts`。
 
 | code | 量表 | 题量 | 计分方式 |
 | --- | --- | --- | --- |
@@ -84,7 +84,9 @@ npm run staff -- enable --username teacher01
 | `holland_interest` | 职业兴趣测量 | 66 | 是非题，按 RIASEC 六型计数，输出前三兴趣代码 |
 | `personality_type` | 职业人格类型测量 | 60 | 二选一，按 E/I、S/N、T/F、J/P 四轴计票，输出四字母类型 |
 
-计分代码是对原 Python 引擎的忠实移植：`src/lib/assessments/engine.test.ts` 会拿 35 组由旧引擎生成的快照（golden vectors）逐一比对分数、等级、维度、摘要与图表数据，保证结果一致。自定义问卷使用通用李克特计分。
+计分代码是对原 Python 引擎的忠实移植：`src/lib/assessments/engine.test.ts` 会拿 35 组由旧引擎生成的快照（golden vectors）逐一比对分数、等级、维度、摘要与图表数据，保证结果一致。内置量表按数据库中保存的题目维度与反向标记计分，不再依赖题目排列位置。
+
+自定义问卷同样使用 5 级李克特选项。题目可按 `题干 | 维度 | 反向` 的格式录入；计分时先转换反向题，再计算各维度均分，避免题量更多的维度仅凭题目数量占优。通用问卷没有常模，适合作为讨论和行动起点，不等同于标准量表。
 
 ## 测试与验证
 
@@ -145,11 +147,12 @@ src/
     app/                         # 登录后的工作台（按角色渲染导航）
       page.tsx                   # 仪表盘
       tests/ [id]/               # 测评列表与答题页
-      reports/ [id]/             # 报告列表与报告详情
+      reports/ [id]/             # 报告列表、报告详情与 A4 PDF 输出
       profile/                   # 档案、改密、导出、注销
       messages/ feedback/        # 留言与反馈
       deploy/                    # 部署测评（咨询师 / 开发者）
-      questionnaires/new/        # 新建自定义问卷
+      questionnaires/            # 量表题库、题目与计分口径
+      questionnaires/new/        # 新建自定义问卷（维度、反向题）
       audit/                     # 审计日志（开发者）
     api/                         # 所有写操作与健康检查的 Route Handlers
   components/                    # 客户端交互组件（答题、表单、侧栏等）
@@ -162,7 +165,7 @@ src/
     validation.ts                # Zod 请求校验
   scripts/                       # migrate / seed / staff / smoke
 drizzle/                         # 由 drizzle-kit 生成的 SQL 迁移
-Test Reference/                  # 5 份量表参考 PDF
+Test Reference/                  # 本地参考 PDF（已忽略，不进入 Git）
 compose.yaml                     # 本地 PostgreSQL
 vercel.json                      # Vercel 区域配置
 ```
