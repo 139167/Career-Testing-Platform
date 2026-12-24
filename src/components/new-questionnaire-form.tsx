@@ -1,11 +1,20 @@
 'use client'
 
-import { useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
 
 const PLACEHOLDER = `我乐于主动与陌生人交流 | 沟通
 遇到困难时我能够坚持完成任务 | 韧性
-在团队中我经常提出新想法 | 创新`
+我很少主动提出新想法 | 创新 | 反向`
+
+function parseQuestionLine(line: string) {
+  const parts = line.split('|')
+  const text = parts[0].trim()
+  const dimension = parts[1]?.trim() || '总体'
+  const marker = parts.slice(2).join('|').trim().toLowerCase()
+  const reverseScore = ['反向', '反向计分', 'reverse', 'r'].includes(marker)
+  return { text, dimension, reverseScore }
+}
 
 export default function NewQuestionnaireForm() {
   const router = useRouter()
@@ -15,6 +24,18 @@ export default function NewQuestionnaireForm() {
   const [questionsText, setQuestionsText] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const preview = useMemo(() => {
+    const questions = questionsText
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map(parseQuestionLine)
+    return {
+      count: questions.length,
+      reverseCount: questions.filter((question) => question.reverseScore).length,
+      dimensionCount: new Set(questions.map((question) => question.dimension)).size,
+    }
+  }, [questionsText])
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -23,12 +44,7 @@ export default function NewQuestionnaireForm() {
       .split('\n')
       .map((line) => line.trim())
       .filter(Boolean)
-      .map((line) => {
-        const parts = line.split('|')
-        const text = parts[0].trim()
-        const dimension = parts.slice(1).join('|').trim() || '总体'
-        return { text, dimension }
-      })
+      .map(parseQuestionLine)
     if (questions.length < 2) {
       setError('至少需要 2 道题目，每行一道。')
       return
@@ -59,7 +75,7 @@ export default function NewQuestionnaireForm() {
       <div className="panel-head">
         <div>
           <h2>创建自定义问卷</h2>
-          <p>新问卷使用 5 级李克特选项（非常不同意 → 非常同意），提交后自动按通用规则计分。</p>
+          <p>使用统一的 5 级同意程度选项，按维度计算均分；反向题可在题目后标注。</p>
         </div>
       </div>
       {error ? <div className="alert alert-error" role="alert" style={{ marginBottom: 14 }}>{error}</div> : null}
@@ -107,7 +123,7 @@ export default function NewQuestionnaireForm() {
           />
         </div>
         <div className="field span-2">
-          <label htmlFor="new-questionnaire-questions">题目（每行一道，可用 | 标注维度）</label>
+          <label htmlFor="new-questionnaire-questions">题目（每行一道）</label>
           <textarea
             id="new-questionnaire-questions"
             onChange={(event) => setQuestionsText(event.target.value)}
@@ -118,8 +134,15 @@ export default function NewQuestionnaireForm() {
             value={questionsText}
           />
           <span className="hint">
-            例如「我乐于与陌生人交流 | 沟通」。同一维度的题目得分会合并；未标注维度时归入「总体」。
+            推荐格式：<b>题干 | 维度 | 反向（可选）</b>。未写维度时归入“总体”，第三列写“反向”表示该题需要反向计分。
           </span>
+          {preview.count > 0 ? (
+            <div className="authoring-preview" aria-live="polite">
+              <span>{preview.count} 道题</span>
+              <span>{preview.dimensionCount} 个维度</span>
+              <span>{preview.reverseCount} 道反向题</span>
+            </div>
+          ) : null}
         </div>
       </div>
       <div className="form-actions">

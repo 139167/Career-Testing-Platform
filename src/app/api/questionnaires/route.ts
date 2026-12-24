@@ -32,6 +32,7 @@ export async function POST(req: NextRequest) {
             position: index + 1,
             text: question.text,
             dimension: question.dimension || '总体',
+            reverseScore: question.reverseScore,
           })),
         )
         .returning({ id: questions.id, position: questions.position })

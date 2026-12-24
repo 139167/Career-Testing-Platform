@@ -35,6 +35,8 @@ export type QuestionView = {
   position: number
   text: string
   dimension: string
+  reverseScore: boolean
+  metadata: Record<string, unknown>
   options: { id: number; label: string; value: number }[]
 }
 
@@ -95,6 +97,8 @@ export async function getQuestionnaireDetail(id: number): Promise<QuestionnaireD
       position: questions.position,
       text: questions.text,
       dimension: questions.dimension,
+      reverseScore: questions.reverseScore,
+      metadata: questions.metadata,
     })
     .from(questions)
     .where(eq(questions.questionnaireId, id))
@@ -120,6 +124,7 @@ export async function getQuestionnaireDetail(id: number): Promise<QuestionnaireD
     ...questionnaire,
     questions: questionRows.map((question) => ({
       ...question,
+      metadata: question.metadata ?? {},
       options: optionsByQuestion.get(question.id) ?? [],
     })),
   }
@@ -206,6 +211,7 @@ export async function listReports(user: SessionUser): Promise<ReportListItem[]> 
 
 export type ReportDetail = ReportListItem & {
   questionnaireId: number
+  questionnaireCode: string | null
   responseId: number
   summary: string
   recommendation: string
@@ -225,6 +231,7 @@ export async function getReportDetail(user: SessionUser, reportId: number): Prom
       userName: users.displayName,
       questionnaireId: reports.questionnaireId,
       questionnaireTitle: questionnaires.title,
+      questionnaireCode: questionnaires.code,
       responseId: reports.responseId,
       summary: reports.summary,
       recommendation: reports.recommendation,

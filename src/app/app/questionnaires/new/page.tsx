@@ -24,6 +24,9 @@ export default async function NewQuestionnairePage() {
           <h1>创建一份自定义问卷</h1>
           <p>填写标题、简介与题目，系统会自动生成 5 级选项；创建后可在部署测评中分配给用户。</p>
         </div>
+        <Link className="btn btn-secondary" href="/app/questionnaires">
+          查看量表题库
+        </Link>
       </div>
 
       <NewQuestionnaireForm />

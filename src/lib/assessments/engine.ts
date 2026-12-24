@@ -83,6 +83,50 @@ export const MBTI_DESCRIPTIONS: Record<string, string> = {
   ENTJ: '目标明确，擅长领导、规划和推动系统改进。',
 }
 
+export const CAREER_MATURITY_DESCRIPTIONS: Record<string, string> = {
+  信息应用: '收集、整理并运用职业与升学信息的准备程度。',
+  职业认知: '对职业世界、专业路径和进入条件的基本了解。',
+  自我认知: '对自身兴趣、能力、价值与限制的认识程度。',
+  个人调适: '面对选择压力、变化和不确定时的调整能力。',
+  职业态度: '投入职业探索、承担责任和持续行动的态度。',
+  价值观念: '对工作意义、回报和个人价值排序的清晰程度。',
+  职业选择: '形成方向、比较选项并作出阶段性选择的能力。',
+  条件评估: '结合现实条件判断目标是否可行、需要哪些准备。',
+}
+
+export const INTEREST_DESCRIPTIONS: Record<string, string> = {
+  '现实型 R': '偏好动手实践、工具操作和看得见结果的具体任务。',
+  '研究型 I': '偏好观察分析、推理求证和解决较复杂的问题。',
+  '艺术型 A': '偏好表达创造、形式创新和较少固定的工作方式。',
+  '社会型 S': '偏好帮助、教育、沟通和促进他人成长。',
+  '企业型 E': '偏好影响他人、组织协调、竞争和推动结果。',
+  '常规型 C': '偏好规则清晰、细致准确和稳定有序的工作。',
+}
+
+export const MBTI_POLE_DESCRIPTIONS: Record<string, string> = {
+  '外向 E': '较容易从与人互动和外部活动中获得能量。',
+  '内向 I': '较容易从独立思考、安静环境和内在体验中恢复能量。',
+  '感觉 S': '更关注具体事实、实际经验和可验证的信息。',
+  '直觉 N': '更关注联系、可能性、整体模式与未来方向。',
+  '思考 T': '作决定时更重视逻辑、一致性和客观标准。',
+  '情感 F': '作决定时更重视价值、关系和对人的影响。',
+  '判断 J': '更偏好计划、明确节点和相对有序的安排。',
+  '知觉 P': '更偏好开放选择、灵活调整和随情况探索。',
+}
+
+export const ASSESSMENT_SCORING_GUIDES: Record<string, string> = {
+  career_maturity: '5 级计分，17 道反向题转为正向后再计算各维度均分；总体分为 8 个维度均分的平均，3 分及以上为“较成熟”。',
+  career_values: '每题 1-10 分，按 8 类职业价值倾向分别计算维度均分，以均分最高的前三项作为主要倾向。',
+  study_choice: '二选一时命中范畴计 2 分；选择“两者都可以”时两个范畴各计 1 分，再按累计分识别主要兴趣范畴。',
+  holland_interest: '回答“是”时计入对应兴趣维度，统计 R、I、A、S、E、C 六型得分并取前三项形成兴趣代码。',
+  personality_type: '每题二选一，分别比较 E/I、S/N、T/F、J/P 四组偏好票数，每组取票数较高的一侧形成四字母类型。',
+  generic: '5 级李克特计分；反向题先转换为正向分，再按各维度题目数计算均分，避免题量较多的维度仅因题目多而占优。',
+}
+
+export function scoringGuideFor(code: string | null | undefined): string {
+  return (code && ASSESSMENT_SCORING_GUIDES[code]) || ASSESSMENT_SCORING_GUIDES.generic
+}
+
 export type SeedOption = { label: string; value: number }
 export type SeedQuestion = {
   text: string
@@ -227,6 +271,11 @@ export function reportPayload(
   summary: string,
   recommendation: string,
   descriptions: Record<string, string> = {},
+  actions: string[] = [
+    '未来 7 天：阅读报告中的前三个高分维度，并记录与自己经历相符的例子。',
+    '未来 30 天：围绕最高维度选择 2 个专业或职业方向做资料搜集。',
+    '如结果与你的自我感受差异较大，建议预约咨询师进行报告解读。',
+  ],
 ): ReportData {
   const top = Object.entries(dimensions)
     .sort((a, b) => b[1] - a[1])
@@ -239,11 +288,7 @@ export function reportPayload(
     recommendation,
     topDimensions: top,
     dimensionDescriptions: descriptions,
-    actions: [
-      '未来 7 天：阅读报告中的前三个高分维度，并记录与自己经历相符的例子。',
-      '未来 30 天：围绕最高维度选择 2 个专业或职业方向做资料搜集。',
-      '如结果与你的自我感受差异较大，建议预约咨询师进行报告解读。',
-    ],
+    actions,
     chart: Object.entries(dimensions).map(([label, value]) => ({ label, value })),
   }
 }
@@ -259,21 +304,28 @@ export function scoreAssessment(
 ): ReportData {
   const ordered = [...questions].sort((a, b) => a.position - b.position)
   const byQuestionId = new Map(answers.map((answer) => [answer.questionId, answer.value]))
-  const values = new Map<number, number>()
-  for (const question of ordered) {
-    const value = byQuestionId.get(question.id)
-    if (value !== undefined) values.set(question.position, value)
-  }
 
   if (code === 'career_maturity') {
+    // The persisted dimension and reverseScore are the scoring contract. Item
+    // order is presentation only and can change without changing a result.
+    const groups = new Map<string, { total: number; count: number }>()
+    for (const question of ordered) {
+      const name = question.dimension || '职业成熟度'
+      const raw = byQuestionId.get(question.id) ?? 3
+      const scored = question.reverseScore ? 6 - raw : raw
+      const group = groups.get(name) ?? { total: 0, count: 0 }
+      group.total += scored
+      group.count += 1
+      groups.set(name, group)
+    }
     const dimensions: Dimensions = {}
-    for (const [name, indexes] of Object.entries(DATA.career_maturity_dims)) {
-      let total = 0
-      for (const index of indexes) {
-        const raw = values.get(Math.abs(index)) ?? 3
-        total += index < 0 ? 6 - raw : raw
-      }
-      dimensions[name] = round2(total / indexes.length)
+    const names = [
+      ...Object.keys(DATA.career_maturity_dims),
+      ...[...groups.keys()].filter((name) => !(name in DATA.career_maturity_dims)),
+    ]
+    for (const name of names) {
+      const group = groups.get(name)
+      if (group) dimensions[name] = round2(group.total / group.count)
     }
     const overall = round2(
       Object.values(dimensions).reduce((sum, value) => sum + value, 0) /
@@ -290,14 +342,36 @@ export function scoreAssessment(
       dimensions,
       `总体职业成熟度平均分为 ${pyFloat(overall)}，${level}。`,
       recommendation,
+      CAREER_MATURITY_DESCRIPTIONS,
+      [
+        low.length
+          ? `未来 7 天：围绕“${low[0]}”记录一个真实经历，再找一个可验证的小行动。`
+          : '未来 7 天：选一个优势维度，写下一个真实例子和它能支持的学习或职业选择。',
+        '未来 30 天：分别向一位在读学生或从业者了解一个专业的日常学习与真实要求。',
+        '把结果当作当前状态的快照；如与自我感受差异较大，可与咨询师一起复盘。',
+      ],
     )
   }
 
   if (code === 'career_values') {
+    const groups = new Map<string, { total: number; count: number }>()
+    for (const question of ordered) {
+      const name = question.dimension || '职业价值倾向'
+      const raw = byQuestionId.get(question.id) ?? 1
+      const scored = question.reverseScore ? 11 - raw : raw
+      const group = groups.get(name) ?? { total: 0, count: 0 }
+      group.total += scored
+      group.count += 1
+      groups.set(name, group)
+    }
     const dimensions: Dimensions = {}
-    for (const [name, indexes] of Object.entries(DATA.values_dims)) {
-      const total = indexes.reduce((sum, index) => sum + (values.get(index) ?? 1), 0)
-      dimensions[name] = round2(total / indexes.length)
+    const names = [
+      ...Object.keys(DATA.values_dims),
+      ...[...groups.keys()].filter((name) => !(name in DATA.values_dims)),
+    ]
+    for (const name of names) {
+      const group = groups.get(name)
+      if (group) dimensions[name] = round2(group.total / group.count)
     }
     const top = Object.entries(dimensions)
       .sort((a, b) => b[1] - a[1])
@@ -310,15 +384,21 @@ export function scoreAssessment(
       `最突出的职业价值倾向是${top[0][0]}。`,
       recommendation,
       VALUE_DESCRIPTIONS,
+      [
+        `未来 7 天：比较前三项“${top.map(([name]) => name).join('、')}”，各写一个不能妥协的选择标准。`,
+        '未来 30 天：找两个真实学习或工作场景，判断它们能否满足你的前两项职业价值。',
+        '价值排序会随阶段变化，可间隔一段时间后再测，并比较变化。',
+      ],
     )
   }
 
   if (code === 'study_choice') {
     const counter: Dimensions = Object.fromEntries(STUDY_CATEGORIES.map((name) => [name, 0]))
     for (const question of ordered) {
-      const value = values.get(question.position)
-      const aCategory = String(question.metadata.aCategory ?? '')
-      const bCategory = String(question.metadata.bCategory ?? '')
+      const value = byQuestionId.get(question.id)
+      const fallback = DATA.study_category_map[question.position - 1]
+      const aCategory = String(question.metadata.aCategory ?? fallback?.[0] ?? '')
+      const bCategory = String(question.metadata.bCategory ?? fallback?.[1] ?? '')
       if (value === 1) counter[aCategory] = (counter[aCategory] ?? 0) + 2
       else if (value === 2) counter[bCategory] = (counter[bCategory] ?? 0) + 2
       else if (value === 3) {
@@ -336,15 +416,22 @@ export function scoreAssessment(
       counter,
       `最高兴趣范畴为${top[0][0]}，得分 ${top[0][1]}。`,
       '得分 10 及以上代表感兴趣，13 及以上代表特别感兴趣。',
+      {},
+      [
+        `未来 7 天：查看“${top[0][0]}”和“${top[1][0]}”各两个代表性专业的人才培养方案。`,
+        '未来 30 天：分别找一位相关专业学生或从业者，询问课程难度、日常任务和就业方向。',
+        '兴趣是线索，不替代对成绩基础、招生要求和家庭现实条件的核对。',
+      ],
     )
   }
 
   if (code === 'holland_interest') {
     const dimensions: Dimensions = Object.fromEntries(INTEREST_DIMS.map((name) => [name, 0]))
     for (const question of ordered) {
-      if (values.get(question.position) === 1) {
-        const dimension = INTEREST_DIMS[(question.position - 1) % 6]
-        dimensions[dimension] += 1
+      if (byQuestionId.get(question.id) === 1) {
+        const fallback = INTEREST_DIMS[(question.position - 1) % 6]
+        const dimension = question.dimension || fallback
+        dimensions[dimension] = (dimensions[dimension] ?? 0) + 1
       }
     }
     const top = Object.entries(dimensions)
@@ -357,6 +444,12 @@ export function scoreAssessment(
       dimensions,
       `霍兰德兴趣代码为 ${holland}。`,
       '建议结合前三项兴趣类型筛选专业和职业环境。',
+      INTEREST_DESCRIPTIONS,
+      [
+        `未来 7 天：把代码 ${holland} 拆开，分别查找与每一型相符的学习或工作任务。`,
+        '未来 30 天：选两个同时涉及前两型的环境做对照，例如课程、社团、实习或职业访谈。',
+        '兴趣代码描述偏好，不代表能力上限；请结合学科基础与现实条件判断。',
+      ],
     )
   }
 
@@ -364,10 +457,13 @@ export function scoreAssessment(
     const poles: Record<string, number> = { E: 0, I: 0, S: 0, N: 0, T: 0, F: 0, J: 0, P: 0 }
     const dims = ['E/I', 'S/N', 'T/F', 'J/P']
     for (const question of ordered) {
-      const value = values.get(question.position)
-      const dimension = dims[(question.position - 1) % 4]
+      const value = byQuestionId.get(question.id)
+      const dimension = MBTI_POLES[question.dimension]
+        ? question.dimension
+        : dims[(question.position - 1) % 4]
       const [a, b] = MBTI_POLES[dimension]
-      poles[value === 1 ? a : b] += 1
+      if (value === 1) poles[a] += 1
+      else if (value === 2) poles[b] += 1
     }
     const mbti = [
       poles.E >= poles.I ? 'E' : 'I',
@@ -391,20 +487,33 @@ export function scoreAssessment(
       dimensions,
       `职业人格类型倾向为 ${mbti}。`,
       MBTI_DESCRIPTIONS[mbti] ?? '建议结合人格偏好理解适合的学习、沟通和职业环境。',
+      MBTI_POLE_DESCRIPTIONS,
+      [
+        '未来 7 天：为四组偏好各写一个具体例子，区分“我习惯这样做”和“我只能这样做”。',
+        '未来 30 天：在小组学习或实践中尝试一次与习惯不同的方式，观察自己的感受与效果。',
+        '人格偏好不是能力标签，也不应作为专业或录用决策的唯一依据。',
+      ],
     )
   }
 
   // Generic scorer for counselor-authored questionnaires.
-  const dimensionScores: Dimensions = {}
-  let total = 0
+  const genericGroups = new Map<string, { total: number; count: number }>()
+  let transformedTotal = 0
   for (const question of ordered) {
-    const value = values.get(question.position) ?? 0
-    total += value
+    const raw = byQuestionId.get(question.id) ?? 0
+    const value = question.reverseScore ? 6 - raw : raw
+    transformedTotal += value
     const dimension = question.dimension || '总体'
-    dimensionScores[dimension] = (dimensionScores[dimension] ?? 0) + value
+    const group = genericGroups.get(dimension) ?? { total: 0, count: 0 }
+    group.total += value
+    group.count += 1
+    genericGroups.set(dimension, group)
   }
-  const maxScore = Math.max(ordered.length * 5, 1)
-  const ratio = total / maxScore
+  const dimensionScores: Dimensions = Object.fromEntries(
+    [...genericGroups.entries()].map(([name, group]) => [name, round2(group.total / group.count)]),
+  )
+  const overall = ordered.length ? round2(transformedTotal / ordered.length) : 0
+  const ratio = overall / 5
   let level: string
   let summary: string
   let recommendation: string
@@ -422,7 +531,7 @@ export function scoreAssessment(
     recommendation = '建议与咨询师进一步沟通，拆解困惑来源，并制定更小、更可执行的改进步骤。'
   }
   return {
-    score: total,
+    score: overall,
     level,
     dimensions: dimensionScores,
     summary,
@@ -431,7 +540,11 @@ export function scoreAssessment(
       .sort((a, b) => b[1] - a[1])
       .slice(0, 3) as [string, number][],
     dimensionDescriptions: {},
-    actions: ['与咨询师沟通报告结果。', '选择一个高分维度形成行动计划。'],
+    actions: [
+      '未来 7 天：给得分较低的维度写一个近期真实例子，确认它是暂时情境还是稳定困难。',
+      '未来 30 天：选一个希望提升的维度，设定可观察的小目标和一次复盘时间。',
+      '通用问卷未建立常模，结果适合用于讨论和行动起点，不宜单独作为诊断或决策依据。',
+    ],
     chart: Object.entries(dimensionScores).map(([label, value]) => ({ label, value })),
   }
 }

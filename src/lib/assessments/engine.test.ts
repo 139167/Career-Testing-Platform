@@ -52,6 +52,21 @@ describe('assessment seed data', () => {
     expect(reverse).toHaveLength(17)
     expect(maturity.questions.filter((question) => question.dimension === '职业成熟度')).toHaveLength(0)
   })
+
+  it('scores from persisted question metadata rather than item order', () => {
+    const code = 'career_maturity'
+    const answers = buildSeedAssessments()
+      .find((item) => item.code === code)!
+      .questions.map((_, index) => ({ questionId: index + 1, value: (index % 5) + 1 }))
+    const original = scoringQuestions(code)
+    const reordered = [...original]
+      .reverse()
+      .map((question, index) => ({ ...question, position: index + 1 }))
+
+    expect(scoreAssessment(code, answers, reordered)).toEqual(
+      scoreAssessment(code, answers, original),
+    )
+  })
 })
 
 describe.each(vectors)(
@@ -92,9 +107,48 @@ describe('generic scorer', () => {
       { questionId: 4, value: 5 },
     ]
     const result = scoreAssessment(null, answers, questions)
-    expect(result.score).toBe(16)
+    expect(result.score).toBe(4)
     expect(result.level).toBe('优势明显')
-    expect(result.dimensions).toEqual({ 沟通: 9, 执行: 7 })
-    expect(result.topDimensions[0]).toEqual(['沟通', 9])
+    expect(result.dimensions).toEqual({ 沟通: 4.5, 执行: 3.5 })
+    expect(result.topDimensions[0]).toEqual(['沟通', 4.5])
+  })
+
+  it('normalizes dimension means so a longer dimension does not win by item count alone', () => {
+    const questions: ScoringQuestion[] = [
+      { id: 1, position: 1, dimension: '沟通', reverseScore: false, metadata: {} },
+      { id: 2, position: 2, dimension: '执行', reverseScore: false, metadata: {} },
+      { id: 3, position: 3, dimension: '执行', reverseScore: false, metadata: {} },
+      { id: 4, position: 4, dimension: '执行', reverseScore: false, metadata: {} },
+    ]
+    const result = scoreAssessment(
+      null,
+      [
+        { questionId: 1, value: 5 },
+        { questionId: 2, value: 4 },
+        { questionId: 3, value: 4 },
+        { questionId: 4, value: 4 },
+      ],
+      questions,
+    )
+    expect(result.dimensions).toEqual({ 沟通: 5, 执行: 4 })
+    expect(result.topDimensions[0]).toEqual(['沟通', 5])
+  })
+
+  it('converts reverse-scored generic items before calculating means', () => {
+    const questions: ScoringQuestion[] = [
+      { id: 1, position: 1, dimension: '韧性', reverseScore: true, metadata: {} },
+      { id: 2, position: 2, dimension: '韧性', reverseScore: false, metadata: {} },
+    ]
+    const result = scoreAssessment(
+      null,
+      [
+        { questionId: 1, value: 1 },
+        { questionId: 2, value: 5 },
+      ],
+      questions,
+    )
+    expect(result.score).toBe(5)
+    expect(result.level).toBe('优势明显')
+    expect(result.dimensions).toEqual({ 韧性: 5 })
   })
 })

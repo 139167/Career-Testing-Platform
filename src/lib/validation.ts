@@ -95,6 +95,7 @@ export const questionnaireCreateSchema = z.object({
       z.object({
         text: z.string().trim().min(2, '题目至少 2 个字符').max(500, '题目最多 500 个字符'),
         dimension: z.string().trim().max(40).optional().default('总体'),
+        reverseScore: z.boolean().optional().default(false),
       }),
     )
     .min(2, '至少需要 2 道题目')
