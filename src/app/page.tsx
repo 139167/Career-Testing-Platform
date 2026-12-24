@@ -3,8 +3,8 @@ import {
   ArrowRight,
   ClipboardCheck,
   LineChart,
+  Save,
   ShieldCheck,
-  Sparkles,
   UserRound,
 } from 'lucide-react'
 import { buildSeedAssessments } from '@/lib/assessments/engine'
@@ -21,7 +21,7 @@ const FEATURES = [
   {
     icon: LineChart,
     title: '作答即生成报告',
-    text: '后端按量表规则自动计分，生成维度结果、行动建议，并支持打印 / 另存为 PDF。',
+    text: '后端按量表规则自动计分，生成维度解释与行动建议，并可导出 A4 版式的 PDF 报告。',
   },
   {
     icon: UserRound,
@@ -34,7 +34,7 @@ const FEATURES = [
     text: '独立账号与角色权限、会话 Cookie、登录限流、审计日志，支持导出与注销个人数据。',
   },
   {
-    icon: Sparkles,
+    icon: Save,
     title: '可续答的答题体验',
     text: '每答一题自动保存，意外离开也能断点恢复；提交前会确认未完成题目。',
   },
@@ -57,7 +57,7 @@ export default async function LandingPage() {
             <span className="brand-mark">心</span>
             <span>
               <span className="brand-name">心测</span>
-              <span className="brand-sub">Career &amp; Wellbeing Assessment</span>
+              <span className="brand-sub">职业与心理测评</span>
             </span>
           </div>
           <nav className="pill-row" aria-label="主导航">
@@ -74,7 +74,7 @@ export default async function LandingPage() {
                   登录
                 </Link>
                 <Link className="btn btn-primary" href="/register">
-                  免费注册
+                  建立账户
                 </Link>
               </>
             )}
@@ -83,29 +83,29 @@ export default async function LandingPage() {
 
         <section className="hero">
           <div>
-            <p className="eyebrow">在线心理与职业测评平台</p>
-            <h1>更了解自己，<br />再做重要的选择。</h1>
+            <p className="eyebrow">面向升学与职业选择的测评</p>
+            <h1>把关于自己的线索，<br />整理成清晰的选择依据。</h1>
             <p className="lead">
-              通过五套结构化的职业与升学测评，把模糊的兴趣、价值倾向与
-              职业成熟度变成可以阅读、可以讨论的报告，并由心理咨询师提供进一步解读。
+              通过五套结构化量表，梳理兴趣、价值倾向、职业成熟度与人格偏好，
+              形成一份可以自己阅读、也可以和咨询师认真讨论的报告。
             </p>
             <div className="hero-actions">
               <Link className="btn btn-primary" href={user ? '/app' : '/register'}>
-                {user ? '进入我的工作台' : '开始一次测评'} <ArrowRight size={16} />
+                {user ? '进入个人首页' : '开始测评'} <ArrowRight size={16} />
               </Link>
               <a className="btn btn-secondary" href="#scales">
-                看看有哪些量表
+                查看量表目录
               </a>
             </div>
             <div className="hero-points">
-              <span>✓ 5 套量表 · 263 道题</span>
-              <span>✓ 自动生成结构化报告</span>
-              <span>✓ 咨询师人工建议</span>
+              <span>5 套量表 · 263 道题</span>
+              <span>自动计分与结构化报告</span>
+              <span>可结合咨询师建议</span>
             </div>
           </div>
 
           <aside className="hero-card" aria-label="示例报告预览">
-            <p className="eyebrow">示例结果预览</p>
+            <p className="eyebrow">报告结果示意</p>
             <h2>职业兴趣六型分布</h2>
             <div className="hero-metric">
               <strong>RIA</strong>
@@ -137,8 +137,8 @@ export default async function LandingPage() {
 
         <section className="section-title" id="features">
           <div>
-            <p className="eyebrow">完整闭环</p>
-            <h2>从作答到解读，一条顺畅的路径</h2>
+            <p className="eyebrow">测评如何工作</p>
+            <h2>从认真作答，到形成可讨论的结果</h2>
           </div>
           <p>面向自我探索、升学与职业规划的轻量测评工具，不替代专业诊断。</p>
         </section>
@@ -159,10 +159,10 @@ export default async function LandingPage() {
 
         <section className="section-title" id="scales">
           <div>
-            <p className="eyebrow">五套参考量表</p>
-            <h2>你可以探索的方向</h2>
+            <p className="eyebrow">量表目录</p>
+            <h2>五套不同的观察视角</h2>
           </div>
-          <p>题目整理自仓库内《Test Reference》中的参考量表 PDF，保留原有计分规则。</p>
+          <p>题库与计分规则已固化在系统中；原始参考文件只保留在本地，不随代码公开。</p>
         </section>
         <section className="scale-grid">
           {assessments.map((assessment) => (

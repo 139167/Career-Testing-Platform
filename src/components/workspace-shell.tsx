@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import {
   AlertTriangle,
+  BookOpenText,
   ClipboardCheck,
   FilePlus2,
   FileText,
@@ -33,6 +34,7 @@ const NAVIGATION: Record<SessionUser['role'], NavItem[]> = {
     { href: '/app', label: '咨询工作台', icon: LayoutDashboard },
     { href: '/app/deploy', label: '部署测评', icon: Send },
     { href: '/app/reports', label: '报告审核', icon: FileText },
+    { href: '/app/questionnaires', label: '量表题库', icon: BookOpenText },
     { href: '/app/questionnaires/new', label: '新增问卷', icon: FilePlus2 },
     { href: '/app/messages', label: '信息留言', icon: MessageSquare },
     { href: '/app/feedback', label: '问题反馈', icon: AlertTriangle },
@@ -41,6 +43,7 @@ const NAVIGATION: Record<SessionUser['role'], NavItem[]> = {
     { href: '/app', label: '系统概览', icon: LayoutDashboard },
     { href: '/app/deploy', label: '部署测评', icon: Send },
     { href: '/app/reports', label: '报告审核', icon: FileText },
+    { href: '/app/questionnaires', label: '量表题库', icon: BookOpenText },
     { href: '/app/questionnaires/new', label: '新增问卷', icon: FilePlus2 },
     { href: '/app/audit', label: '审计日志', icon: ShieldCheck },
     { href: '/app/messages', label: '信息留言', icon: MessageSquare },
@@ -50,6 +53,7 @@ const NAVIGATION: Record<SessionUser['role'], NavItem[]> = {
 
 function matches(pathname: string, href: string): boolean {
   if (href === '/app') return pathname === '/app'
+  if (href === '/app/questionnaires') return pathname === href
   return pathname === href || pathname.startsWith(`${href}/`)
 }
 
@@ -77,7 +81,7 @@ export default function WorkspaceShell({ user, children }: { user: SessionUser; 
           <span className="brand-mark">心</span>
           <span>
             <span className="brand-name">心测工作台</span>
-            <span className="brand-sub">Career &amp; Wellbeing</span>
+            <span className="brand-sub">职业与心理测评</span>
           </span>
         </Link>
         <nav className="side-nav" aria-label="工作台导航">
@@ -99,7 +103,7 @@ export default function WorkspaceShell({ user, children }: { user: SessionUser; 
         <div className="sidebar-foot">
           职业与心理测评平台
           <br />
-          PostgreSQL · Next.js
+          结果仅供自我了解与规划参考
         </div>
       </aside>
 
